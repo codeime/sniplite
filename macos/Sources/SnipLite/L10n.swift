@@ -25,6 +25,7 @@ enum L {
     }
 
     static let en: [String: String] = [
+        "line.solid": "Solid line", "line.dashed": "Dashed line", "line.dotted": "Dotted line", "line.dashDot": "Dash-dot line", "lineStyle": "Line style", "moreColors": "More colors…", "coverMosaic": "Cover with mosaic", "coverColor": "Cover with a color",
         "quickTab": "Quick capture",
         "quickEnable": "Turn on quick capture",
         "noticePosition": "Notice position", "posTopRight": "Top right", "posBottomRight": "Bottom right", "posTopCenter": "Top center", "posCenter": "Center",
@@ -33,7 +34,7 @@ enum L {
         "capture": "Capture", "pinClipboard": "Pin from clipboard", "togglePins": "Hide / show pins",
         "ocrCapture": "Capture and read text", "ocrCopyCapture": "Capture and copy text",
         "settings": "Settings…", "about": "About sniplite", "quit": "Quit sniplite",
-        "rect": "Rectangle", "sizeTip": "Size (or the wheel)", "opacityTip": "Opacity", "mosaicRect": "Hide a box", "mosaicBrush": "Hide with a brush", "mosaicSwatch": "Mosaic (or pick a color to cover)", "ellipse": "Ellipse", "line": "Line", "arrow": "Arrow", "pen": "Pen",
+        "rect": "Rectangle", "sizeTip": "Size %@", "opacityTip": "Opacity %@", "mosaicRect": "Hide a box", "mosaicBrush": "Hide with a brush", "ellipse": "Ellipse", "line": "Line", "arrow": "Arrow", "pen": "Pen",
         "marker": "Marker", "mosaic": "Hide (mosaic / color)", "text": "Text", "number": "Number",
         "undo": "Undo (⌘Z)", "redo": "Redo (⇧⌘Z)", "pin": "Pin to screen (⌘T)", "save": "Save (⌘S)",
         "close": "Cancel (Esc)", "ok": "Copy (Enter)", "ocr": "Read text (⌘O)", "ocrCopy": "Copy text (⇧⌘C)",
@@ -56,6 +57,7 @@ enum L {
     ]
 
     static let zhHans: [String: String] = [
+        "line.solid": "实线", "line.dashed": "虚线", "line.dotted": "点线", "line.dashDot": "点划线", "lineStyle": "线型", "moreColors": "更多颜色…", "coverMosaic": "用马赛克遮挡", "coverColor": "用颜色遮挡",
         "quickTab": "快速截图",
         "quickEnable": "启用快速截图",
         "noticePosition": "提示位置", "posTopRight": "右上", "posBottomRight": "右下", "posTopCenter": "中上", "posCenter": "居中",
@@ -64,7 +66,7 @@ enum L {
         "capture": "截图", "pinClipboard": "贴图（剪贴板）", "togglePins": "隐藏 / 显示贴图",
         "ocrCapture": "截图并识别文字", "ocrCopyCapture": "截图并复制文字",
         "settings": "设置…", "about": "关于 sniplite", "quit": "退出 sniplite",
-        "rect": "矩形", "sizeTip": "大小（也可以用滚轮）", "opacityTip": "透明度", "mosaicRect": "框选打码", "mosaicBrush": "画笔打码", "mosaicSwatch": "马赛克（也可以选颜色遮挡）", "ellipse": "椭圆", "line": "直线", "arrow": "箭头", "pen": "画笔",
+        "rect": "矩形", "sizeTip": "大小 %@", "opacityTip": "透明度 %@", "mosaicRect": "框选打码", "mosaicBrush": "画笔打码", "ellipse": "椭圆", "line": "直线", "arrow": "箭头", "pen": "画笔",
         "marker": "记号笔", "mosaic": "打码（马赛克 / 色块）", "text": "文字", "number": "序号",
         "undo": "撤销 (⌘Z)", "redo": "重做 (⇧⌘Z)", "pin": "贴到屏幕 (⌘T)", "save": "保存 (⌘S)",
         "close": "取消 (Esc)", "ok": "复制 (Enter)", "ocr": "识别文字 (⌘O)", "ocrCopy": "复制文字 (⇧⌘C)",
@@ -87,6 +89,7 @@ enum L {
     ]
 
     static let zhHant: [String: String] = [
+        "line.solid": "實線", "line.dashed": "虛線", "line.dotted": "點線", "line.dashDot": "點劃線", "lineStyle": "線型", "moreColors": "更多顏色…", "coverMosaic": "用馬賽克遮擋", "coverColor": "用顏色遮擋",
         "quickTab": "快速截圖",
         "quickEnable": "啟用快速截圖",
         "noticePosition": "提示位置", "posTopRight": "右上", "posBottomRight": "右下", "posTopCenter": "中上", "posCenter": "置中",
@@ -95,7 +98,7 @@ enum L {
         "capture": "截圖", "pinClipboard": "貼圖（剪貼簿）", "togglePins": "隱藏 / 顯示貼圖",
         "ocrCapture": "截圖並辨識文字", "ocrCopyCapture": "截圖並複製文字",
         "settings": "設定…", "about": "關於 sniplite", "quit": "結束 sniplite",
-        "rect": "矩形", "sizeTip": "大小（也可以用滾輪）", "opacityTip": "透明度", "mosaicRect": "框選打碼", "mosaicBrush": "畫筆打碼", "mosaicSwatch": "馬賽克（也可以選顏色遮擋）", "ellipse": "橢圓", "line": "直線", "arrow": "箭頭", "pen": "畫筆",
+        "rect": "矩形", "sizeTip": "大小 %@", "opacityTip": "透明度 %@", "mosaicRect": "框選打碼", "mosaicBrush": "畫筆打碼", "ellipse": "橢圓", "line": "直線", "arrow": "箭頭", "pen": "畫筆",
         "marker": "螢光筆", "mosaic": "打碼（馬賽克 / 色塊）", "text": "文字", "number": "序號",
         "undo": "復原 (⌘Z)", "redo": "重做 (⇧⌘Z)", "pin": "貼到螢幕 (⌘T)", "save": "儲存 (⌘S)",
         "close": "取消 (Esc)", "ok": "複製 (Enter)", "ocr": "辨識文字 (⌘O)", "ocrCopy": "複製文字 (⇧⌘C)",

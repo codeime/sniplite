@@ -1,16 +1,72 @@
 import AppKit
 
-/// A square toolbar button showing an SF Symbol (or a color / size swatch).
+/// A square toolbar button: a symbol, a small color of the grid or the color picker.
 final class ToolButton: NSView {
-    enum Look { case symbol(String), color(NSColor), size(CGFloat), glyph(String, CGFloat), number(CGFloat), mosaicSwatch }
+    enum Look { case symbol(String), chip(NSColor), wheel }
     var look: Look { didSet { needsDisplay = true } }
-    /// Shown faded: it still works, but does not apply as things are (colors for a mosaic).
-    var dimmed = false { didSet { needsDisplay = true } }
     /// The main action (✓): drawn in the accent color.
     var prominent = false { didSet { needsDisplay = true } }
     /// The mosaic tool's icon, drawn like an SF Symbol of the same size and weight (15 pt
     /// regular: an 18 x 17 canvas, 1.25 pt lines): a rounded square holding a checkerboard.
     static let mosaicIconName = "sniplite.mosaic"
+
+    /// Every hue round the middle of `r`, inside `clip`: the mark of the color picker.
+    static func hueWheel(in r: NSRect, clip: NSBezierPath) {
+        NSGraphicsContext.saveGraphicsState()
+        clip.addClip()
+        let c = NSPoint(x: r.midX, y: r.midY), reach = hypot(r.width, r.height)
+        for i in 0..<60 {
+            let a0 = CGFloat(i) / 60 * 2 * .pi, a1 = CGFloat(i + 1) / 60 * 2 * .pi + 0.03
+            NSColor(hue: CGFloat(i) / 60, saturation: 0.8, brightness: 1, alpha: 1).setFill()
+            let p = NSBezierPath()
+            p.move(to: c)
+            p.line(to: NSPoint(x: c.x + cos(a0) * reach, y: c.y + sin(a0) * reach))
+            p.line(to: NSPoint(x: c.x + cos(a1) * reach, y: c.y + sin(a1) * reach))
+            p.close()
+            p.fill()
+        }
+        NSGraphicsContext.restoreGraphicsState()
+    }
+    /// The marker's icon: a broad marker as the system's pencil leans (point down left), its
+    /// chisel tip over the wide stroke it has drawn; drawn like the other symbols (1.25 pt lines).
+    static let markerIconName = "sniplite.marker"
+    static let markerIcon: NSImage = {
+        let img = NSImage(size: NSSize(width: 18, height: 17), flipped: true) { _ in
+            // drawn on a grid where it covers 17.3 x 17 pt (x 1…18.3, y -0.7…16.25): brought to the
+            // size of the symbols beside it (about 15.4 x 15) and into the middle of the box
+            let fit = NSAffineTransform()
+            fit.translateX(by: 9, yBy: 8.5)
+            fit.scale(by: 0.89)
+            fit.translateX(by: -9.65, yBy: -7.78)
+            fit.concat()
+            // the stroke, wide and soft, under the tip
+            NSColor.black.withAlphaComponent(0.45).setFill()
+            NSBezierPath(roundedRect: NSRect(x: 1, y: 13.5, width: 10, height: 2.75), xRadius: 0.75, yRadius: 0.75).fill()
+            // the marker, leaning 45°: the body up right, the chisel tip down left
+            let t = NSAffineTransform()
+            t.translateX(by: 10, yBy: 7.6)
+            t.rotate(byDegrees: 45)
+            NSGraphicsContext.saveGraphicsState()
+            t.concat()
+            NSColor.black.setStroke()
+            let body = NSBezierPath(roundedRect: NSRect(x: -2.7, y: -9, width: 5.4, height: 10.5), xRadius: 1.5, yRadius: 1.5)
+            body.lineWidth = 1.25 / 0.89          // 1.25 pt once scaled, as the symbols' lines
+            body.stroke()
+            // the tip, cut slanting: wide where it meets the body, a flat edge at its end
+            let tip = NSBezierPath()
+            tip.move(to: NSPoint(x: -2.7, y: 1.5))
+            tip.line(to: NSPoint(x: -1.9, y: 5.4))
+            tip.line(to: NSPoint(x: 1.9, y: 4.1))
+            tip.line(to: NSPoint(x: 2.7, y: 1.5))
+            tip.lineWidth = 1.25 / 0.89          // 1.25 pt once scaled, as the symbols' lines
+            tip.lineJoinStyle = .round
+            tip.stroke()
+            NSGraphicsContext.restoreGraphicsState()
+            return true
+        }
+        img.isTemplate = true
+        return img
+    }()
 
     /// The pin, tilted 45° (head up right, point down left): upright it stood taller than the
     /// other icons.
@@ -104,6 +160,7 @@ final class ToolButton: NSView {
     private lazy var image: NSImage? = {
         guard case .symbol(let name) = look else { return nil }
         if name == ToolButton.mosaicIconName { return ToolButton.mosaicIcon }
+        if name == ToolButton.markerIconName { return ToolButton.markerIcon }
         if name == "pin" { return ToolButton.tiltedPin }
         // the pen's scribble is drawn finer than the other symbols: one weight up, its lines match
         let weight: NSFont.Weight = name == "scribble" ? .medium : .regular
@@ -142,8 +199,24 @@ final class ToolButton: NSView {
     override func resetCursorRects() { addCursorRect(bounds, cursor: .arrow) }
 
     override func draw(_ dirtyRect: NSRect) {
-        if dimmed { NSGraphicsContext.current?.cgContext.setAlpha(0.35) }
         let r = bounds.insetBy(dx: 2, dy: 2)
+        switch look {
+        case .chip, .wheel:
+            // a small color of the grid (the one in use shows in the large swatch, not here), or the
+            // color picker: a wheel of every hue; a faint ring under the mouse
+            let d = bounds.insetBy(dx: 3, dy: 1.5)
+            let p = NSBezierPath(roundedRect: d, xRadius: 2.5, yRadius: 2.5)
+            if case .chip(let c) = look { c.setFill(); p.fill() } else { ToolButton.hueWheel(in: d, clip: p) }
+            NSColor.black.withAlphaComponent(0.25).setStroke(); p.lineWidth = 1; p.stroke()
+            if hover {
+                NSColor.labelColor.withAlphaComponent(0.35).setStroke()
+                let o = NSBezierPath(roundedRect: d.insetBy(dx: -1.5, dy: -1.5), xRadius: 3.5, yRadius: 3.5)
+                o.lineWidth = 1
+                o.stroke()
+            }
+            return
+        default: break
+        }
         if selected || (hover && enabled) {
             (selected ? Palette.accent.withAlphaComponent(0.18) : NSColor.labelColor.withAlphaComponent(0.08)).setFill()
             NSBezierPath(roundedRect: r, xRadius: 6, yRadius: 6).fill()
@@ -162,55 +235,7 @@ final class ToolButton: NSView {
             let k = max(1, abs(NSGraphicsContext.current?.cgContext.userSpaceToDeviceSpaceTransform.a ?? 2))
             func snap(_ v: CGFloat) -> CGFloat { (v * k).rounded() / k }
             tinted.draw(in: NSRect(x: snap(bounds.midX - m.x), y: snap(bounds.midY - m.y), width: s.width, height: s.height))
-        case .color(let c):
-            let side = min(r.width, r.height) - 8          // square, whatever the button's width
-            let d = NSRect(x: bounds.midX - side / 2, y: bounds.midY - side / 2, width: side, height: side)
-            c.setFill()
-            let p = NSBezierPath(roundedRect: d, xRadius: 3, yRadius: 3)
-            p.fill()
-            NSColor.black.withAlphaComponent(0.25).setStroke(); p.lineWidth = 1; p.stroke()
-            if selected {
-                Palette.accent.setStroke()
-                let o = NSBezierPath(roundedRect: d.insetBy(dx: -3, dy: -3), xRadius: 5, yRadius: 5)
-                o.lineWidth = 2; o.stroke()
-            }
-        case .mosaicSwatch:
-            // like a color swatch, filled with mosaic squares
-            let side = min(r.width, r.height) - 8
-            let d = NSRect(x: bounds.midX - side / 2, y: bounds.midY - side / 2, width: side, height: side)
-            let clip = NSBezierPath(roundedRect: d, xRadius: 3, yRadius: 3)
-            NSGraphicsContext.saveGraphicsState()
-            clip.addClip()
-            let n = 4, cw = d.width / CGFloat(n), ch = d.height / CGFloat(n)
-            let tones: [CGFloat] = [0.35, 0.6, 0.8, 0.5, 0.7, 0.45, 0.9, 0.55]
-            for i in 0..<n { for j in 0..<n {
-                NSColor(white: tones[(i * 3 + j * 5) % tones.count], alpha: 1).setFill()
-                NSRect(x: d.minX + CGFloat(i) * cw, y: d.minY + CGFloat(j) * ch, width: cw + 0.5, height: ch + 0.5).fill()
-            } }
-            NSGraphicsContext.restoreGraphicsState()
-            NSColor.black.withAlphaComponent(0.25).setStroke(); clip.lineWidth = 1; clip.stroke()
-            if selected {
-                Palette.accent.setStroke()
-                let o = NSBezierPath(roundedRect: d.insetBy(dx: -3, dy: -3), xRadius: 5, yRadius: 5)
-                o.lineWidth = 2; o.stroke()
-            }
-        case .glyph(let g, let size):
-            let str = NSAttributedString(string: g, attributes: [
-                .font: NSFont.systemFont(ofSize: size, weight: .semibold),
-                .foregroundColor: selected ? Palette.accent : NSColor.secondaryLabelColor])
-            let sz = str.size()
-            str.draw(at: NSPoint(x: bounds.midX - sz.width / 2, y: bounds.midY - sz.height / 2))
-        case .number(let d):
-            (selected ? Palette.accent : NSColor.secondaryLabelColor).setFill()
-            NSBezierPath(ovalIn: NSRect(x: bounds.midX - d / 2, y: bounds.midY - d / 2, width: d, height: d)).fill()
-            let str = NSAttributedString(string: "1", attributes: [
-                .font: NSFont.systemFont(ofSize: d * 0.62, weight: .bold), .foregroundColor: NSColor.white])
-            let sz = str.size()
-            str.draw(at: NSPoint(x: bounds.midX - sz.width / 2, y: bounds.midY - sz.height / 2))
-        case .size(let w):
-            let d = min(w * 2 + 2, r.width - 6)
-            (selected ? Palette.accent : NSColor.secondaryLabelColor).setFill()
-            NSBezierPath(ovalIn: NSRect(x: bounds.midX - d / 2, y: bounds.midY - d / 2, width: d, height: d)).fill()
+        case .chip, .wheel: break                          // drawn above
         }
     }
 }
@@ -221,12 +246,21 @@ final class Toolbar: NSView {
 
     var onTool: ((Tool?) -> Void)?
     var onCommand: ((Command) -> Void)?
-    var onColor: ((Int) -> Void)?
+    /// A color picked (`live`: from the color picker, as it moves).
+    var onColor: ((NSColor, Bool) -> Void)?
     var onWidth: ((CGFloat) -> Void)?
     var onOpacity: ((CGFloat) -> Void)?
-    private let opacitySlider = OpacitySlider(frame: NSRect(x: 0, y: 0, width: 96, height: 28))
+    /// The color in use, large, at its opacity; the opacity's slider after the colors.
+    private let swatch = CurrentSwatch()
+    private var opacity: CGFloat = 1
+    private let opacitySlider = OpacitySlider(frame: NSRect(x: 0, y: 0, width: 74, height: 28))
     private let opacityValue = NSTextField(labelWithString: "100%")
     var onMosaicMode: ((MosaicMode) -> Void)?
+    var onLineStyle: ((LineStyle) -> Void)?
+    /// The line style: one button showing the one in use; a click opens a menu of them all, the
+    /// wheel over it steps through them.
+    private let styleButton = LineStyleButton()
+    private(set) var lineStyle: LineStyle = .solid
     var onMosaicSolid: ((Bool) -> Void)?
     /// The toolbar changed size (the second row's buttons depend on the tool and mosaic mode).
     var onResize: (() -> Void)?
@@ -234,14 +268,17 @@ final class Toolbar: NSView {
     private var toolButtons: [Tool: ToolButton] = [:]
     private var commandButtons: [Command: ToolButton] = [:]
     private var colorButtons: [ToolButton] = []
-    private let sizeSlider = SizeSlider(frame: NSRect(x: 0, y: 0, width: 96, height: 28))
+    private let sizeSlider = SizeSlider(frame: NSRect(x: 0, y: 0, width: 74, height: 28))
     private let sizeValue = NSTextField(labelWithString: "")
     private var modeButtons: [MosaicMode: ToolButton] = [:]
     private var paletteSeps: [NSView] = []
-    private var colorIndex = Prefs.shared.colorIndex
+    private(set) var color = Prefs.shared.color
     private(set) var mosaicMode = Prefs.shared.mosaicMode
     private(set) var mosaicSolid = Prefs.shared.mosaicSolid
-    private let mosaicSwatch = ToolButton(.mosaicSwatch, tip: L.t("mosaicSwatch"), size: 32)
+    /// The hide tool covers with mosaic or with a color: two buttons after box and brush, the one in
+    /// use lit; the colors show only for the second.
+    private let mosaicSwatch = ToolButton(.symbol(ToolButton.mosaicIconName), tip: L.t("coverMosaic"), size: 32)
+    private let fillButton = ToolButton(.symbol("paintpalette"), tip: L.t("coverColor"), size: 32)
     private let mainRow = NSView()
     private var rows: [NSView] = []
     private var seps: [NSView] = []
@@ -274,7 +311,9 @@ final class Toolbar: NSView {
 
     // MARK: tips
 
-    private var sliderTips: [(NSView, String)] = []
+    /// The sliders' tips: their name and value now.
+    private var sliderTips: [(NSView, () -> String)] = []
+    private var shownTip = ""
     private let tipView = ToolTip()
     private var tipTarget: NSView?
     /// Pressed: its tip stays away until the mouse has been elsewhere.
@@ -298,7 +337,7 @@ final class Toolbar: NSView {
         if let p, !isHidden {
             for row in rows where !row.isHidden {
                 for v in row.subviews where !v.isHidden && v.convert(v.bounds, to: self).contains(p) {
-                    if let s = (v as? ToolButton)?.tip ?? sliderTips.first(where: { $0.0 === v })?.1 { hit = (v, s) }
+                    if let s = (v as? ToolButton)?.tip ?? sliderTips.first(where: { $0.0 === v })?.1() { hit = (v, s) }
                 }
             }
         }
@@ -308,8 +347,9 @@ final class Toolbar: NSView {
             tipView.isHidden = true
             return
         }
-        if v === tipTarget, !tipView.isHidden { return }
+        if v === tipTarget, !tipView.isHidden, s == shownTip { return }
         tipTarget = v
+        shownTip = s
         if tipView.superview !== host { host.addSubview(tipView, positioned: .above, relativeTo: self) }
         tipView.show(s)
         // outside the toolbar on its row's side (one row: under it); with no room there, beyond the
@@ -325,6 +365,12 @@ final class Toolbar: NSView {
         let x = min(max(host.bounds.minX + 4, b.midX - size.width / 2), host.bounds.maxX - size.width - 4)
         tipView.setFrameOrigin(CGPoint(x: x.rounded(), y: y.rounded()))
         tipView.isHidden = false
+    }
+
+    /// A slider's value changed (dragged, or the wheel): its tip, if shown, says the new one.
+    private func refreshTip() {
+        guard tipTarget != nil, !tipView.isHidden, let w = window else { return }
+        updateTip(at: convert(w.mouseLocationOutsideOfEventStream, from: nil))
     }
 
     func tipPressed() {
@@ -374,7 +420,8 @@ final class Toolbar: NSView {
     }
     private(set) var tool: Tool?
     private let unit: CGFloat = 32
-    static let swatchWidth: CGFloat = 28
+    /// One color of the grid (two rows of five, as tall as the row together).
+    static let chipSize = CGSize(width: 18, height: 14)
 
     override var isFlipped: Bool { true }
 
@@ -448,7 +495,7 @@ final class Toolbar: NSView {
 
         // second row: sizes | mosaic modes (mosaic tool only) | colors; laid out by layoutPalette()
         sizeSlider.onChange = { [weak self] in self?.slid() }
-        sliderTips.append((sizeSlider, L.t("sizeTip")))
+        sliderTips.append((sizeSlider, { [unowned self] in String(format: L.t("sizeTip"), self.valueText(self.sizeSlider.value)) }))
         sizeValue.font = .monospacedDigitSystemFont(ofSize: 11, weight: .medium)
         sizeValue.textColor = .labelColor                  // readable over the glass too
         sizeValue.alignment = .left
@@ -464,32 +511,37 @@ final class Toolbar: NSView {
             b.onClick = { [weak self] in self?.setMosaicMode(m) }
             modeButtons[m] = b; paletteRow.addSubview(b)
         }
-        for _ in 0..<3 {
+        styleButton.onClick = { [weak self] in self?.showStyleMenu() }
+        styleButton.onStep = { [weak self] d in self?.stepLineStyle(d) }
+        sliderTips.append((styleButton, { L.t("lineStyle") }))
+        paletteRow.addSubview(styleButton)
+        for _ in 0..<5 {
             let sep = NSView(frame: NSRect(x: 0, y: 9, width: 1, height: unit - 14))
             sep.wantsLayer = true; seps.append(sep)
             paletteSeps.append(sep); paletteRow.addSubview(sep)
         }
-        for (i, c) in Palette.colors.enumerated() {
-            let b = ToolButton(.color(c), tip: nil, size: unit)
-            b.frame.size.width = Toolbar.swatchWidth                   // a little narrower: two rows of one width
-            b.onClick = { [weak self] in
-                guard let self else { return }
-                self.colorIndex = i
-                self.onColor?(i)
-                // with the mosaic tool a color means: cover with that color
-                // with the hide tool a color means: cover with that color (box or brush)
-                if self.tool == .mosaic { self.setMosaicSolid(true) } else { self.refreshPalette() }
-            }
+        for c in Palette.colors {
+            let b = ToolButton(.chip(c), tip: nil, size: Toolbar.chipSize.width)
+            b.frame.size = Toolbar.chipSize
+            b.onClick = { [weak self] in self?.pick(c, live: false) }
             colorButtons.append(b); paletteRow.addSubview(b)
         }
-        mosaicSwatch.frame.size.width = Toolbar.swatchWidth
+        let wheel = ToolButton(.wheel, tip: L.t("moreColors"), size: Toolbar.chipSize.width)
+        wheel.frame.size = Toolbar.chipSize
+        wheel.onClick = { [weak self] in self?.openColorPanel() }
+        colorButtons.append(wheel); paletteRow.addSubview(wheel)
         mosaicSwatch.onClick = { [weak self] in self?.setMosaicSolid(false) }
         paletteRow.addSubview(mosaicSwatch)
-        sliderTips.append((opacitySlider, L.t("opacityTip")))
+        fillButton.onClick = { [weak self] in self?.setMosaicSolid(true) }
+        paletteRow.addSubview(fillButton)
+        paletteRow.addSubview(swatch)
+        sliderTips.append((opacitySlider, { [unowned self] in String(format: L.t("opacityTip"), "\(Int((self.opacity * 100).rounded()))%") }))
         opacitySlider.onChange = { [weak self] in
             guard let self else { return }
-            self.showOpacity(self.opacitySlider.value)
-            self.onOpacity?(self.opacitySlider.value)
+            self.opacity = self.opacitySlider.value
+            self.showOpacity(self.opacity)
+            self.refreshPalette()
+            self.onOpacity?(self.opacity)
         }
         opacityValue.font = .monospacedDigitSystemFont(ofSize: 11, weight: .medium)
         opacityValue.textColor = .labelColor                  // readable over the glass too
@@ -530,43 +582,62 @@ final class Toolbar: NSView {
             sizeValue.isHidden = true
             paletteSeps[0].isHidden = true
         }
+        // the line style (solid, dashed, dotted, dash-dot): for the shapes and the pen
+        if tool?.hasLineStyle == true {
+            put(styleButton)
+            sep(3)
+        } else {
+            styleButton.isHidden = true
+            paletteSeps[3].isHidden = true
+        }
         if tool == .mosaic {
             for m in [MosaicMode.rect, .brush] { put(modeButtons[m]!) }
             sep(1)
-            put(mosaicSwatch)                      // mosaic, then the colors: what to cover with
+            put(mosaicSwatch)
+            put(fillButton)
         } else {
             modeButtons.values.forEach { $0.isHidden = true }
-            mosaicSwatch.isHidden = true
+            fillButton.isHidden = true
             paletteSeps[1].isHidden = true
         }
-        colorButtons.forEach(put)
-        // the opacity of the color, where a color applies
-        if tool != .mosaic || mosaicSolid {
-            sep(2)
+        let colorsShown = tool != .mosaic || mosaicSolid
+        if tool == .mosaic && mosaicSolid { sep(2) } else { paletteSeps[2].isHidden = true }
+        // what is drawn with: the color in use, large; then the colors in two rows of five, the
+        // color picker last; then the opacity (for the hide tool, only when it covers with a color)
+        if tool != .mosaic { mosaicSwatch.isHidden = true }
+        for v in [swatch, opacitySlider, opacityValue] as [NSView] { v.isHidden = !colorsShown }
+        colorButtons.forEach { $0.isHidden = !colorsShown }
+        if colorsShown {
+            swatch.frame = NSRect(x: x + 2, y: (unit + 4 - CurrentSwatch.side) / 2, width: CurrentSwatch.side, height: CurrentSwatch.side)
+            x += CurrentSwatch.side + 8
+            for (i, b) in colorButtons.enumerated() {
+                let col = CGFloat(i % 5), top = i < 5                // the row is not flipped: the first five above
+                b.frame.origin = CGPoint(x: x + col * Toolbar.chipSize.width, y: top ? 18.5 : 4.5)
+            }
+            x += 5 * Toolbar.chipSize.width
+            sep(4)
             opacitySlider.frame.origin = CGPoint(x: x - 6, y: (unit + 4 - opacitySlider.frame.height) / 2)
-            opacitySlider.isHidden = false
             x += opacitySlider.frame.width - 6 - 2   // its knob is smaller: the value closer
             let w = ceil(NSAttributedString(string: "100%", attributes: [.font: opacityValue.font as Any]).size().width) + 2
             opacityValue.frame = NSRect(x: x, y: (unit + 4 - opacityValue.frame.height) / 2, width: w, height: opacityValue.frame.height)
-            opacityValue.isHidden = false
             x += w
         } else {
-            opacitySlider.isHidden = true
-            opacityValue.isHidden = true
-            paletteSeps[2].isHidden = true
+            paletteSeps[4].isHidden = true
         }
         paletteRow.frame.size = NSSize(width: x + 4, height: unit + 4)
         refreshGlass()
         refreshPalette()
     }
 
-    /// Selection marks: the chosen mosaic mode; a color only where it is used (not for mosaic squares).
+    /// What is in use: the box or brush, mosaic or color, the line style, the color and opacity.
     private func refreshPalette() {
         for (m, b) in modeButtons { b.selected = m == mosaicMode }
+        styleButton.show(lineStyle)
         let colorUsed = tool != .mosaic || mosaicSolid
-        for (k, b) in colorButtons.enumerated() { b.selected = colorUsed && k == colorIndex }
-        opacitySlider.color = Palette.colors[colorIndex]
+        swatch.show(color, opacity: opacity)
         mosaicSwatch.selected = !colorUsed
+        fillButton.selected = colorUsed
+        opacitySlider.color = color
     }
 
     func setMosaicMode(_ m: MosaicMode, notify: Bool = true) {
@@ -576,6 +647,36 @@ final class Toolbar: NSView {
         fitSize()
         if notify { onMosaicMode?(m) }
         onResize?()
+    }
+
+    /// The line styles in a menu under the button, each row drawn with its look; the one in use checked.
+    func showStyleMenu() {
+        let m = NSMenu()
+        for st in LineStyle.allCases {
+            let i = NSMenuItem()
+            i.view = StyleMenuRow(st, current: st == lineStyle) { [weak self] in self?.setLineStyle(st) }
+            m.addItem(i)
+        }
+        tipPressed()
+        // under the button (it is not flipped: its bottom is y 0)
+        m.popUp(positioning: nil, at: NSPoint(x: -6, y: styleButton.isFlipped ? styleButton.bounds.maxY + 4 : -4), in: styleButton)
+    }
+
+    /// The next line style (`d` > 0) or the one before, round from the last to the first and back,
+    /// the button's line sliding in from where the wheel goes.
+    private func stepLineStyle(_ d: Int) {
+        let all = LineStyle.allCases
+        let i = all.firstIndex(of: lineStyle) ?? 0
+        let next = all[((i + d) % all.count + all.count) % all.count]
+        styleButton.show(next, from: d > 0 ? .below : .above)
+        setLineStyle(next)
+    }
+
+    /// The line style shown (`notify`: as chosen here, for the next drawing and a selected one).
+    func setLineStyle(_ s: LineStyle, notify: Bool = true) {
+        lineStyle = s
+        refreshPalette()
+        if notify { onLineStyle?(s) }
     }
 
     func setMosaicSolid(_ on: Bool, notify: Bool = true) {
@@ -588,11 +689,49 @@ final class Toolbar: NSView {
     }
 
     func setOpacity(_ o: CGFloat) {
+        opacity = o
         opacitySlider.value = o
         showOpacity(o)
+        refreshPalette()
     }
 
-    private func showOpacity(_ o: CGFloat) { opacityValue.stringValue = "\(Int((o * 100).rounded()))%" }
+    private func showOpacity(_ o: CGFloat) { opacityValue.stringValue = "\(Int((o * 100).rounded()))%"; refreshTip() }
+
+    /// A color chosen here: for the next drawing and a selected one; with the hide tool, it covers
+    /// with that color instead of mosaic.
+    private func pick(_ c: NSColor, live: Bool) {
+        color = c
+        onColor?(c, live)
+        if tool == .mosaic && !mosaicSolid { setMosaicSolid(true) } else { refreshPalette() }
+    }
+
+    /// The color picker of macOS, for any other color; above the capture screen.
+    private func openColorPanel() {
+        tipPressed()
+        let p = NSColorPanel.shared
+        p.setTarget(nil); p.setAction(nil)
+        p.showsAlpha = false                               // the opacity is the swatch's
+        p.isContinuous = true
+        p.color = color
+        p.setTarget(self)
+        p.setAction(#selector(colorPanelChanged(_:)))
+        p.level = NSWindow.Level(rawValue: (window?.level.rawValue ?? 0) + 1)
+        p.collectionBehavior = [.fullScreenAuxiliary, .moveToActiveSpace]
+        p.orderFront(nil)
+    }
+
+    @objc private func colorPanelChanged(_ p: NSColorPanel) {
+        guard let c = p.color.usingColorSpace(.sRGB)?.withAlphaComponent(1) else { return }
+        pick(c, live: true)
+    }
+
+    /// The capture is over: the color picker goes with it (it does not keep its target alive).
+    static func closeFloating() {
+        guard NSColorPanel.sharedColorPanelExists else { return }
+        let p = NSColorPanel.shared
+        p.setTarget(nil); p.setAction(nil)
+        p.orderOut(nil)
+    }
 
     /// The two rows in their order (the palette on top when the toolbar is above the selection),
     /// and the toolbar exactly as big as both: a row outside it would show but take no clicks.
@@ -615,6 +754,10 @@ final class Toolbar: NSView {
     required init?(coder: NSCoder) { fatalError() }
 
     override func resetCursorRects() { addCursorRect(bounds, cursor: .arrow) }
+    override func mouseDown(with event: NSEvent) {}     // between its buttons: nothing, not a drawing under it
+    /// The wheel over the toolbar: only its sliders take it (each its own value); elsewhere on it,
+    /// nothing, rather than the size of the tool, as on the capture screen.
+    override func scrollWheel(with event: NSEvent) {}
 
     var fullHeight: CGFloat { paletteRow.frame.maxY }
 
@@ -633,7 +776,7 @@ final class Toolbar: NSView {
         fitSize()
     }
 
-    func setColor(_ i: Int) { colorIndex = i; refreshPalette() }
+    func setColor(_ c: NSColor) { color = c; refreshPalette() }
     /// Marks the size button matching the width, if one does (the wheel sets widths in between).
     func setWidth(_ w: CGFloat) {
         sizeSlider.value = w
@@ -642,7 +785,7 @@ final class Toolbar: NSView {
 
     /// The value beside the slider, in what the tool shows: points of text, the width of a
     /// number's circle, the width of a line or a brush.
-    private func showValue(_ w: CGFloat) { sizeValue.stringValue = valueText(w) }
+    private func showValue(_ w: CGFloat) { sizeValue.stringValue = valueText(w); refreshTip() }
 
     private func valueText(_ w: CGFloat) -> String {
         switch tool {
@@ -727,6 +870,20 @@ final class SizeSlider: NSView {
         onChange?()
     }
 
+    /// The wheel (or two fingers on a trackpad) over the slider: a step up or down, 1 while thin,
+    /// 2 from 10 on, as the wheel on the capture screen.
+    private var wheel = WheelSteps()
+    override func scrollWheel(with e: NSEvent) {
+        let steps = wheel.steps(e, every: 8)
+        guard steps != 0 else { return }
+        var w = value
+        for _ in 0..<abs(steps) { w += (w >= 10 ? 2 : 1) * (steps > 0 ? 1 : -1) }
+        w = min(max(w.rounded(), minValue), maxValue)
+        guard w != value else { return }
+        value = w
+        onChange?()
+    }
+
     override func mouseDown(with e: NSEvent) { enclosingToolbar?.tipPressed(); set(fromX: convert(e.locationInWindow, from: nil).x) }
     override func mouseDragged(with e: NSEvent) { set(fromX: convert(e.locationInWindow, from: nil).x) }
 }
@@ -797,8 +954,37 @@ final class OpacitySlider: NSView {
         onChange?()
     }
 
+    /// The wheel (or two fingers on a trackpad) over the slider: 5 % a step, up for more.
+    private var wheel = WheelSteps()
+    override func scrollWheel(with e: NSEvent) {
+        let steps = wheel.steps(e, every: 8)
+        guard steps != 0 else { return }
+        let v = min(1, max(minValue, ((value + CGFloat(steps) * 0.05) * 20).rounded() / 20))
+        guard v != value else { return }
+        value = v
+        onChange?()
+    }
+
     override func mouseDown(with e: NSEvent) { enclosingToolbar?.tipPressed(); set(fromX: convert(e.locationInWindow, from: nil).x) }
     override func mouseDragged(with e: NSEvent) { set(fromX: convert(e.locationInWindow, from: nil).x) }
+}
+
+/// Whole steps from the wheel or a trackpad: one per wheel notch, one per `every` points of a
+/// swipe; up is more, whichever way the system scrolls; the coasting after the fingers lift does
+/// nothing, so a value stops when the fingers do.
+struct WheelSteps {
+    private var sum: CGFloat = 0
+    mutating func steps(_ e: NSEvent, every distance: CGFloat) -> Int {
+        guard e.momentumPhase.isEmpty else { return 0 }
+        var dy = e.scrollingDeltaY
+        if e.isDirectionInvertedFromDevice { dy = -dy }
+        if !e.hasPreciseScrollingDeltas { return abs(dy) > 0.1 ? (dy > 0 ? 1 : -1) : 0 }
+        if e.phase == .began || e.phase == .mayBegin { sum = 0 }
+        sum += dy
+        let n = Int(sum / distance)
+        sum -= CGFloat(n) * distance
+        return n
+    }
 }
 
 private extension NSView {
@@ -806,6 +992,247 @@ private extension NSView {
         var v = superview
         while let s = v { if let t = s as? Toolbar { return t }; v = s.superview }
         return nil
+    }
+}
+
+/// The line style button of the second row: the line in use, a small arrow for the menu a click
+/// opens. The wheel over it turns the styles like the drum of a meter: the lines sit one above the
+/// other and roll together, the old one out of the little window as the next one comes in.
+final class LineStyleButton: NSView {
+    enum From { case above, below }
+    var onClick: (() -> Void)?
+    var onStep: ((Int) -> Void)?
+    private var style = LineStyle.solid
+    private let window_ = CALayer()                       // the drum, seen through the button
+    private var line = CALayer()
+    /// Lines still turning away out of sight, with the current one last.
+    private var rolling: [CALayer] = []
+    private var turns = 0
+    /// The lines sit round a drum a quarter turn apart: one in front, flat; the next ones edge on
+    /// at its top and bottom, out of sight until it turns (as on a meter, one figure in the window).
+    private static let pitch: CGFloat = .pi / 2
+    private static let radius: CGFloat = 9
+    private var hover = false { didSet { needsDisplay = true } }
+    private var wheel = WheelSteps()
+    private static let lineFrame = NSRect(x: 6, y: 4, width: 20, height: 24)   // its middle level with the arrow
+
+    init() {
+        super.init(frame: NSRect(x: 0, y: 0, width: 42, height: 32))
+        wantsLayer = true
+        window_.frame = Self.lineFrame
+        window_.masksToBounds = true
+        var depth = CATransform3DIdentity                    // a little perspective, as a drum seen up close
+        depth.m34 = -1 / 200
+        window_.sublayerTransform = depth
+        let shade = CAGradientLayer()                        // lit in front, in shadow as it turns away
+        shade.frame = window_.bounds
+        shade.colors = [NSColor.clear.cgColor, NSColor.black.cgColor, NSColor.black.cgColor, NSColor.clear.cgColor]
+        shade.locations = [0.1, 0.4, 0.6, 0.9]
+        window_.mask = shade
+        layer?.addSublayer(window_)
+        line = lineLayer(style)
+        window_.addSublayer(line)
+        addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect], owner: self, userInfo: nil))
+        setAccessibilityRole(.popUpButton)
+        setAccessibilityLabel(L.t("lineStyle"))
+    }
+    required init?(coder: NSCoder) { fatalError() }
+
+    /// The line of `s`; `from`: sliding in from above or below, the old one going out the other way.
+    func show(_ s: LineStyle, from: From? = nil) {
+        guard s != style else { return }
+        style = s
+        let new = lineLayer(s)
+        guard let from else {
+            line.removeFromSuperlayer()
+            rolling.forEach { $0.removeFromSuperlayer() }
+            rolling = []
+            line = new
+            window_.addSublayer(new)
+            setAccessibilityValue(s.tip)
+            return
+        }
+        // the drum turns one pitch: every line on it (the one in front, and any still turning
+        // from a quick turn before) turns on from where it is now; a spring, as a wheel that turns
+        // and settles. Rolling down (from above) the new line comes over the top and the old one
+        // goes away under; up, the other way.
+        let step: CGFloat = from == .below ? Self.pitch : -Self.pitch
+        rolling.append(line)
+        // a line already round the back of the drum is out of sight: off it
+        rolling.removeAll { l in
+            let gone = abs(Self.angle(l)) > .pi / 2 + 0.01
+            if gone { l.removeFromSuperlayer() }
+            return gone
+        }
+        // turning back: the line that just went away comes back, rather than a second one over it
+        if let back = rolling.firstIndex(where: { $0.name == s.rawValue && abs(Self.angle($0) - step) < 0.01 }) {
+            line = rolling.remove(at: back)
+        } else {
+            Self.turn(new, to: step)
+            window_.addSublayer(new)
+            line = new
+        }
+        let shown = line
+        var settled: CFTimeInterval = 0
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        for l in rolling + [shown] {
+            let now = Self.angle(of: (l.presentation() ?? l).transform)
+            let to = l === shown ? 0 : Self.angle(l) - step
+            let spring = CASpringAnimation(keyPath: "transform.rotation.x")
+            spring.fromValue = now
+            spring.toValue = to
+            spring.mass = 1
+            spring.stiffness = 300
+            spring.damping = 32                             // just short of critical: settles, no bounce to see
+            spring.duration = spring.settlingDuration
+            settled = max(settled, spring.duration)
+            Self.turn(l, to: to)
+            l.add(spring, forKey: "roll")
+        }
+        CATransaction.commit()
+        // once the drum has stopped (no turn since), only the line in front is left on it
+        turns += 1
+        let turn = turns
+        DispatchQueue.main.asyncAfter(deadline: .now() + settled + 0.05) { [weak self] in
+            guard let self, self.turns == turn else { return }
+            self.rolling.forEach { $0.removeFromSuperlayer() }
+            self.rolling = []
+        }
+        setAccessibilityValue(s.tip)
+    }
+
+    /// The line `l` turned round the drum by `a` (0: in front; +: below; -: above).
+    private static func turn(_ l: CALayer, to a: CGFloat) {
+        l.setValue(a, forKey: "drumAngle")
+        l.transform = CATransform3DMakeRotation(a, 1, 0, 0)
+    }
+    private static func angle(_ l: CALayer) -> CGFloat { l.value(forKey: "drumAngle") as? CGFloat ?? 0 }
+    private static func angle(of t: CATransform3D) -> CGFloat { atan2(t.m23, t.m22) }
+
+    /// A layer holding the line of `s`, filling the line's place.
+    private func lineLayer(_ s: LineStyle) -> CALayer {
+        let l = CALayer()
+        l.name = s.rawValue                                  // which line it is, on the drum
+        // a strip just the line's height: neighbours on the drum never meet (a 3D crossing hides one)
+        l.frame = window_.bounds.insetBy(dx: 0, dy: (window_.bounds.height - 8) / 2)
+        l.contents = image(s)
+        l.contentsGravity = .center
+        l.contentsScale = window?.backingScaleFactor ?? 2
+        l.anchorPointZ = -Self.radius                        // turning round the drum's axle, behind it
+        l.zPosition = -Self.radius                           // the line in front stays where it was
+        l.isDoubleSided = false                              // round the back: out of sight
+        return l
+    }
+
+    /// The line in the label color of this appearance.
+    private func image(_ s: LineStyle) -> NSImage {
+        var img = NSImage()
+        effectiveAppearance.performAsCurrentDrawingAppearance { img = s.sample(20, color: .labelColor) }
+        return img
+    }
+    override func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
+        line.contents = image(style)
+    }
+    override func viewDidChangeBackingProperties() {
+        super.viewDidChangeBackingProperties()
+        line.contentsScale = window?.backingScaleFactor ?? 2
+    }
+
+    override func draw(_ dirtyRect: NSRect) {
+        if hover {
+            NSColor.labelColor.withAlphaComponent(0.08).setFill()
+            NSBezierPath(roundedRect: bounds.insetBy(dx: 2, dy: 2), xRadius: 6, yRadius: 6).fill()
+        }
+        if let chevron = NSImage(systemSymbolName: "chevron.down", accessibilityDescription: nil)?
+            .withSymbolConfiguration(.init(pointSize: 8, weight: .bold)) {
+            let t = NSImage(size: chevron.size, flipped: false) { r in chevron.draw(in: r); NSColor.secondaryLabelColor.set(); r.fill(using: .sourceIn); return true }
+            t.draw(in: NSRect(x: 30, y: bounds.midY - chevron.size.height / 2, width: chevron.size.width, height: chevron.size.height))
+        }
+    }
+
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+    override func resetCursorRects() { addCursorRect(bounds, cursor: .arrow) }
+    override func mouseEntered(with event: NSEvent) { hover = true }
+    override func mouseExited(with event: NSEvent) { hover = false }
+    override func mouseDown(with event: NSEvent) { enclosingToolbar?.tipPressed() }
+    override func mouseUp(with event: NSEvent) {
+        if bounds.contains(convert(event.locationInWindow, from: nil)) { onClick?() }
+    }
+    /// One style a wheel notch (or a longer swipe on a trackpad than for a value: a style is a step
+    /// to see).
+    override func scrollWheel(with e: NSEvent) {
+        let steps = wheel.steps(e, every: 16)
+        if steps != 0 { onStep?(steps > 0 ? 1 : -1) }
+    }
+}
+
+/// A row of the line style menu: a check for the one in use, then the line itself; lit under the mouse.
+/// (Drawn by itself: the images of menu items do not show in every macOS version.)
+final class StyleMenuRow: NSView {
+    private let style: LineStyle, current: Bool, pick: () -> Void
+    init(_ style: LineStyle, current: Bool, pick: @escaping () -> Void) {
+        self.style = style; self.current = current; self.pick = pick
+        super.init(frame: NSRect(x: 0, y: 0, width: 84, height: 26))
+        setAccessibilityLabel(style.tip)                  // no words shown: said to VoiceOver
+    }
+    required init?(coder: NSCoder) { fatalError() }
+
+    override func draw(_ dirtyRect: NSRect) {
+        let lit = enclosingMenuItem?.isHighlighted == true
+        if lit {
+            NSColor.selectedContentBackgroundColor.setFill()
+            NSBezierPath(roundedRect: bounds.insetBy(dx: 5, dy: 1), xRadius: 5, yRadius: 5).fill()
+        }
+        let ink: NSColor = lit ? .white : .labelColor
+        if current, let check = NSImage(systemSymbolName: "checkmark", accessibilityDescription: nil)?
+            .withSymbolConfiguration(.init(pointSize: 11, weight: .semibold)) {
+            let t = NSImage(size: check.size, flipped: false) { r in check.draw(in: r); ink.set(); r.fill(using: .sourceIn); return true }
+            t.draw(in: NSRect(x: 12, y: bounds.midY - check.size.height / 2, width: check.size.width, height: check.size.height))
+        }
+        style.sample(44, color: ink).draw(in: NSRect(x: 29, y: bounds.midY - 4, width: 44, height: 8))
+    }
+
+    override func mouseUp(with event: NSEvent) {
+        enclosingMenuItem?.menu?.cancelTracking()
+        pick()
+    }
+}
+
+/// The color in use, large, at its opacity over a checkerboard.
+final class CurrentSwatch: NSView {
+    static let side: CGFloat = 26
+    private var color = NSColor.black, opacity: CGFloat = 1
+
+    init() { super.init(frame: NSRect(x: 0, y: 0, width: Self.side, height: Self.side)) }
+    required init?(coder: NSCoder) { fatalError() }
+
+    func show(_ c: NSColor, opacity o: CGFloat) {
+        color = c; opacity = o
+        needsDisplay = true
+    }
+
+    override func mouseDown(with event: NSEvent) {}     // not a drawing on the capture under it
+
+    override func draw(_ dirtyRect: NSRect) {
+        let r = bounds.insetBy(dx: 1, dy: 1)
+        let shape = NSBezierPath(roundedRect: r, xRadius: 5, yRadius: 5)
+        NSGraphicsContext.saveGraphicsState()
+        shape.addClip()
+        // the color at its opacity, over a checkerboard where it shows through
+        NSColor.white.setFill(); r.fill()
+        NSColor(white: 0.8, alpha: 1).setFill()
+        let cell: CGFloat = 4
+        for (j, y) in stride(from: r.minY, to: r.maxY, by: cell).enumerated() {
+            for x in stride(from: r.minX + (j % 2 == 0 ? 0 : cell), to: r.maxX, by: cell * 2) { NSRect(x: x, y: y, width: cell, height: cell).fill() }
+        }
+        color.withAlphaComponent(opacity).setFill()
+        r.fill()
+        NSGraphicsContext.restoreGraphicsState()
+        NSColor.black.withAlphaComponent(0.25).setStroke()
+        shape.lineWidth = 1
+        shape.stroke()
     }
 }
 

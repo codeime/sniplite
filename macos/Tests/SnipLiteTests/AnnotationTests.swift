@@ -120,16 +120,6 @@ struct TextColorTests {
     }
 }
 
-/// Colors with an opacity are still the palette's colors.
-struct OpacityTests {
-    @Test func paletteIndexIgnoresOpacity() {
-        for (i, c) in Palette.colors.enumerated() {
-            #expect(Palette.index(of: c.withAlphaComponent(0.4)) == i)
-        }
-        #expect(Palette.index(of: NSColor(srgbRed: 0.5, green: 0.5, blue: 0.5, alpha: 1)) == nil)
-    }
-}
-
 /// Freehand strokes scale from a corner.
 struct StrokeTests {
     @Test func scaleFromCorner() {
@@ -158,4 +148,119 @@ struct NumberTests {
         #expect(a.width > orig.width)
         #expect(abs(a.numberHandles[0].x - hs[0].x) < 0.5 && abs(a.numberHandles[0].y - hs[0].y) < 0.5)
     }
+}
+
+/// Solid, dashed and dotted lines: their dashes grow with the width; a dashed arrow keeps a solid head.
+@Suite struct LineStyleTests {
+    @Test func dashesFollowTheWidth() {
+        #expect(LineStyle.solid.dashes(3).isEmpty)
+        #expect(LineStyle.dashed.dashes(2) == [9, 7])
+        #expect(LineStyle.dotted.dashes(4) == [0, 9])
+        #expect(LineStyle.dashDot.dashes(2) == [9, 5.5, 0, 5.5])
+        #expect(LineStyle.dashed.dashes(8)[0] > LineStyle.dashed.dashes(2)[0])
+    }
+
+    @Test func onlyShapesAndThePenHaveOne() {
+        #expect(Tool.allCases.filter(\.hasLineStyle) == [.rect, .ellipse, .line, .arrow, .pen])
+    }
+
+    @Test func theToolbarOrderPutsTextAfterTheMarker() {
+        #expect(Tool.allCases == [.rect, .ellipse, .line, .arrow, .pen, .marker, .text, .mosaic, .number])
+    }
+
+    @Test func aDashedArrowHasAHeadAndAShaftThatMeetIt() throws {
+        let (end, head) = try #require(Annotation.arrowHead(from: .zero, to: CGPoint(x: 100, y: 0), width: 4))
+        #expect(end.y == 0 && end.x > 80 && end.x < 100)
+        #expect(head.contains(CGPoint(x: 98, y: 0)))
+        #expect(!head.contains(CGPoint(x: 50, y: 0)))
+        #expect(Annotation.arrowHead(from: .zero, to: CGPoint(x: 0.5, y: 0), width: 4) == nil)
+    }
+
+    @Test func aDashedDrawingStillGetsHit() {
+        let a = Annotation(tool: .rect, color: Palette.colors[0], width: 3, lineStyle: .dotted, points: [.zero, CGPoint(x: 100, y: 60)])
+        #expect(a.hit(CGPoint(x: 0, y: 30)))
+        #expect(!a.hit(CGPoint(x: 50, y: 30)))
+    }
+}
+
+/// The colors at hand, and the color kept between captures.
+@Suite struct ColorTests {
+    @Test func nineColorsLightOnesKnown() {
+        #expect(Palette.colors.count == 9)
+        #expect(Palette.isLight(.white) && Palette.isLight(Palette.color(0xFDD835)))
+        #expect(!Palette.isLight(.black) && !Palette.isLight(Palette.color(0xE53935)) && !Palette.isLight(Palette.color(0x1E88E5)))
+        #expect(!Palette.isLight(Palette.color(0xFB8C00)) && !Palette.isLight(Palette.color(0x00ACC1)))   // white numbers, as before
+    }
+
+    @Test func theColorChosenBeforeIsKeptAndAnyColorIsRemembered() {
+        let d = UserDefaults.standard
+        let saved = (d.object(forKey: "color"), d.object(forKey: "colorIndex"))
+        defer { d.set(saved.0, forKey: "color"); d.set(saved.1, forKey: "colorIndex") }
+        d.removeObject(forKey: "color")
+        d.set(4, forKey: "colorIndex")                      // blue, in the eight colors before
+        #expect(Prefs.shared.color.hexString == "#1E88E5")
+        Prefs.shared.color = NSColor(srgbRed: 0.2, green: 0.4, blue: 0.6, alpha: 1)
+        #expect(Prefs.shared.color.hexString == "#336699")
+    }
+}
+
+/// A wheel notch, as the system sends it.
+@MainActor private func notch(_ n: Int32) throws -> NSEvent {
+    let cg = try #require(CGEvent(scrollWheelEvent2Source: nil, units: .line, wheelCount: 1, wheel1: n, wheel2: 0, wheel3: 0))
+    return try #require(NSEvent(cgEvent: cg))
+}
+
+/// The wheel over the size slider: 1 a notch while thin, 2 from 10 on, within its range.
+@MainActor @Test func theWheelChangesTheSize() throws {
+    let s = SizeSlider(frame: NSRect(x: 0, y: 0, width: 74, height: 28))
+    s.maxValue = 40
+    s.value = 9
+    let up: Int32 = try { var w = WheelSteps(); return w.steps(try notch(1), every: 8) > 0 ? 1 : -1 }()
+    s.scrollWheel(with: try notch(up)); #expect(s.value == 10)
+    s.scrollWheel(with: try notch(up)); #expect(s.value == 12)
+    s.scrollWheel(with: try notch(-up)); #expect(s.value == 10)
+    for _ in 0..<30 { s.scrollWheel(with: try notch(up)) }
+    #expect(s.value == 40)
+    for _ in 0..<60 { s.scrollWheel(with: try notch(-up)) }
+    #expect(s.value == 1)
+}
+
+/// The wheel over the opacity slider: a notch is 5 %, within 10 % and 100 %.
+@MainActor @Test func theWheelChangesTheOpacity() throws {
+    let s = OpacitySlider(frame: NSRect(x: 0, y: 0, width: 74, height: 28))
+    var changes = 0
+    s.onChange = { changes += 1 }
+    s.value = 0.5
+    func notch(_ n: Int32) throws { s.scrollWheel(with: try SnipLiteTests.notch(n)) }
+    try notch(1)
+    let up = s.value
+    #expect(abs(up - 0.5) > 0.04 && abs(up - 0.5) < 0.06)       // one step, either way the system scrolls
+    try notch(-1)
+    #expect(abs(s.value - 0.5) < 0.001)
+    for _ in 0..<30 { try notch(up > 0.5 ? 1 : -1) }
+    #expect(s.value == 1)
+    for _ in 0..<30 { try notch(up > 0.5 ? -1 : 1) }
+    #expect(abs(s.value - 0.1) < 0.001)
+    #expect(changes == 2 + 10 + 18)
+}
+
+/// The wheel over the line style button steps through the styles, round from the last to the first.
+@MainActor @Test func theWheelStepsThroughTheLineStyles() throws {
+    let tb = Toolbar()
+    tb.select(.rect)
+    var told: [LineStyle] = []
+    tb.onLineStyle = { told.append($0) }
+    func find(_ v: NSView) -> LineStyleButton? { (v as? LineStyleButton) ?? v.subviews.lazy.compactMap(find).first }
+    let button = try #require(find(tb))
+    let up = try notch(1), down = try notch(-1)
+    var w = WheelSteps()
+    let (next, back) = w.steps(up, every: 16) > 0 ? (up, down) : (down, up)
+    tb.setLineStyle(.dashDot, notify: false)
+    button.scrollWheel(with: next)
+    #expect(tb.lineStyle == .solid)                       // after the last, the first
+    button.scrollWheel(with: back)
+    #expect(tb.lineStyle == .dashDot)                     // before the first, the last
+    button.scrollWheel(with: back)
+    #expect(tb.lineStyle == .dotted)
+    #expect(told == [.solid, .dashDot, .dotted])
 }

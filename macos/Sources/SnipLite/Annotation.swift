@@ -1,7 +1,8 @@
 import AppKit
 
 enum Tool: Int, CaseIterable {
-    case rect, ellipse, line, arrow, pen, marker, mosaic, text, number
+    // the toolbar's order: shapes, the free hand, text, then hiding and numbering
+    case rect, ellipse, line, arrow, pen, marker, text, mosaic, number
 
     var symbol: String {
         switch self {
@@ -10,9 +11,9 @@ enum Tool: Int, CaseIterable {
         case .line: return "line.diagonal"
         case .arrow: return "arrow.up.right"
         case .pen: return "scribble"
-        case .marker: return "highlighter"
+        case .marker: return ToolButton.markerIconName      // a broad marker, drawn by sniplite
         case .mosaic: return ToolButton.mosaicIconName      // drawn by sniplite (see ToolButton)
-        case .text: return "character"
+        case .text: return "textformat"
         case .number: return "1.circle"
         }
     }
@@ -32,29 +33,81 @@ enum Tool: Int, CaseIterable {
     /// Tools drawn by dragging from one corner to the other.
     var isShape: Bool { self == .rect || self == .ellipse || self == .line || self == .arrow }
     var isStroke: Bool { self == .pen || self == .marker }
+    /// Drawn with a line that can be solid, dashed, dotted or dash-dot.
+    var hasLineStyle: Bool { isShape || self == .pen }
+}
+
+/// How a line is drawn: solid, dashed, dotted or dash-dot, its dashes in proportion to its width.
+enum LineStyle: String, CaseIterable {
+    case solid, dashed, dotted, dashDot
+
+    /// The dash lengths for a line of width `w` (round caps: a dot is a dash of length 0).
+    func dashes(_ w: CGFloat) -> [CGFloat] {
+        switch self {
+        case .solid: return []
+        case .dashed: return [w * 3.5 + 2, w * 2.5 + 2]
+        case .dotted: return [0, w * 2 + 1]
+        case .dashDot: return [w * 3.5 + 2, w * 2 + 1.5, 0, w * 2 + 1.5]
+        }
+    }
+
+    /// A short line in this style, for the toolbar's button and its menu: `length` long, 2 pt wide,
+    /// drawn into a 1x and a 2x bitmap (a menu does not draw images that draw themselves later).
+    func sample(_ length: CGFloat, color: NSColor) -> NSImage {
+        let size = NSSize(width: length, height: 8)
+        let img = NSImage(size: size)
+        for k in [CGFloat(1), 2] {
+            guard let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: Int(size.width * k), pixelsHigh: Int(size.height * k),
+                                             bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
+                                             colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0) else { continue }
+            rep.size = size
+            NSGraphicsContext.saveGraphicsState()
+            NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: rep)
+            let p = NSBezierPath()
+            p.move(to: NSPoint(x: 1.5, y: size.height / 2))
+            p.line(to: NSPoint(x: size.width - 1.5, y: size.height / 2))
+            p.lineWidth = 2
+            p.lineCapStyle = .round
+            let d: [CGFloat]
+            switch self {
+            case .solid: d = []
+            case .dashed: d = [5, 3]
+            case .dotted: d = [0, 3.6]
+            case .dashDot: d = [5, 3, 0, 3]
+            }
+            if !d.isEmpty { p.setLineDash(d, count: d.count, phase: 0) }
+            color.setStroke()
+            p.stroke()
+            NSGraphicsContext.restoreGraphicsState()
+            img.addRepresentation(rep)
+        }
+        return img
+    }
+
+    var tip: String { L.t("line." + rawValue) }
 }
 
 /// The colors and sizes of the toolbar (the same eight colors as the Windows version).
 enum Palette {
-    static let hex: [UInt32] = [0xE53935, 0xFB8C00, 0xFDD835, 0x43A047, 0x1E88E5, 0x8E24AA, 0x000000, 0xFFFFFF]
-    static let colors: [NSColor] = hex.map {
-        NSColor(srgbRed: CGFloat($0 >> 16 & 0xFF) / 255, green: CGFloat($0 >> 8 & 0xFF) / 255,
-                blue: CGFloat($0 & 0xFF) / 255, alpha: 1)
+    /// The nine colors at hand (two rows of five with the color picker): the Windows version's
+    /// eight and a cyan.
+    static let hex: [UInt32] = [0xE53935, 0xFB8C00, 0xFDD835, 0x43A047, 0x00ACC1, 0x1E88E5, 0x8E24AA, 0x000000, 0xFFFFFF]
+    static let colors: [NSColor] = hex.map(color)
+    /// The eight colors before 1.0.14, in their order: the color chosen then was kept as its place.
+    static let legacyHex: [UInt32] = [0xE53935, 0xFB8C00, 0xFDD835, 0x43A047, 0x1E88E5, 0x8E24AA, 0x000000, 0xFFFFFF]
+    static func color(_ h: UInt32) -> NSColor {
+        NSColor(srgbRed: CGFloat(h >> 16 & 0xFF) / 255, green: CGFloat(h >> 8 & 0xFF) / 255, blue: CGFloat(h & 0xFF) / 255, alpha: 1)
+    }
+    /// A light color (white, yellow…): dark marks read on it, white ones would not. (Orange is not:
+    /// its numbers stay white, as before.)
+    static func isLight(_ c: NSColor) -> Bool {
+        guard let s = c.usingColorSpace(.sRGB) else { return false }
+        return 0.299 * s.redComponent + 0.587 * s.greenComponent + 0.114 * s.blueComponent > 0.7
     }
     /// The three size buttons; the wheel (or two fingers on a trackpad) sets any width in `widthRange`.
     static let widths: [CGFloat] = [2, 4, 8]
     static let widthRange: ClosedRange<CGFloat> = 1...40
     static let accent = NSColor(srgbRed: 0x1A / 255, green: 0x8C / 255, blue: 1, alpha: 1)
-
-    /// Which of the eight colors this is, whatever its opacity.
-    static func index(of c: NSColor) -> Int? {
-        guard let s = c.usingColorSpace(.sRGB) else { return nil }
-        return colors.firstIndex { p in
-            guard let q = p.usingColorSpace(.sRGB) else { return false }
-            return abs(q.redComponent - s.redComponent) < 0.01 && abs(q.greenComponent - s.greenComponent) < 0.01
-                && abs(q.blueComponent - s.blueComponent) < 0.01
-        }
-    }
 }
 
 /// The shape of what the hide tool covers: a dragged box (the default) or a brush stroke.
@@ -67,6 +120,7 @@ struct Annotation {
     var width: CGFloat
     var mosaicMode: MosaicMode = .rect
     var solid = false                 // hide with the color instead of mosaic
+    var lineStyle: LineStyle = .solid // shapes and the pen
     var points: [CGPoint]          // shapes: [start, end]; strokes: the path; text / number: [origin]
     var text: String = ""
     var number: Int = 0
@@ -149,6 +203,9 @@ struct Annotation {
         ctx.setLineCap(.round)
         ctx.setLineJoin(.round)
         let p1 = points.last ?? p0
+        if tool.hasLineStyle, lineStyle != .solid {
+            ctx.setLineDash(phase: 0, lengths: lineStyle.dashes(width))
+        }
         switch tool {
         case .rect:
             ctx.stroke(CGRect(p0, p1))
@@ -197,8 +254,7 @@ struct Annotation {
         case .number:
             let r = Annotation.numberRadius(width)
             ctx.fillEllipse(in: CGRect(x: p0.x - r, y: p0.y - r, width: r * 2, height: r * 2))
-            let hex = Palette.hex[Palette.index(of: color) ?? 0]
-            let light = hex == 0xFFFFFF || hex == 0xFDD835
+            let light = Palette.isLight(color)
             let s = NSAttributedString(string: "\(number)", attributes: [
                 .font: NSFont.systemFont(ofSize: r * 1.1, weight: .bold),
                 .foregroundColor: light ? NSColor.black : NSColor.white])
@@ -211,6 +267,17 @@ struct Annotation {
     }
 
     private func drawArrow(_ ctx: CGContext, _ a: CGPoint, _ b: CGPoint) {
+        if lineStyle != .solid, let (shaftEnd, head) = Self.arrowHead(from: a, to: b, width: width) {
+            // a dashed, dotted or dash-dot arrow: the shaft as a line in that style, the head solid
+            ctx.strokeLineSegments(between: [a, shaftEnd])
+            ctx.setLineDash(phase: 0, lengths: [])
+            ctx.addPath(head)
+            ctx.fillPath()
+            ctx.setLineWidth(max(1, width * 0.15))
+            ctx.addPath(head)
+            ctx.strokePath()
+            return
+        }
         let path = Self.arrowPath(from: a, to: b, width: width)
         ctx.addPath(path)
         ctx.fillPath()
@@ -248,6 +315,28 @@ struct Annotation {
         path.addLine(to: at(head, -half))
         path.closeSubpath()
         return path
+    }
+
+    /// An arrow's head alone (for a dashed or dotted shaft), and where the shaft meets it; nil for
+    /// an arrow too short to have a shaft. The same head as `arrowPath`.
+    static func arrowHead(from a: CGPoint, to b: CGPoint, width w: CGFloat) -> (CGPoint, CGPath)? {
+        let dx = b.x - a.x, dy = b.y - a.y
+        let len = hypot(dx, dy)
+        guard len > 1 else { return nil }
+        let u = CGPoint(x: dx / len, y: dy / len), n = CGPoint(x: -u.y, y: u.x)
+        func at(_ along: CGFloat, _ side: CGFloat) -> CGPoint {
+            CGPoint(x: b.x - u.x * along + n.x * side, y: b.y - u.y * along + n.y * side)
+        }
+        let head = min(len * 0.6, max(16, w * 3.3)), half = head * 0.48, neck = head * 0.8
+        let shaft = min(w / 2, half * 0.6)
+        let path = CGMutablePath()
+        path.move(to: b)
+        path.addLine(to: at(head, half))
+        path.addLine(to: at(neck, shaft))
+        path.addLine(to: at(neck, -shaft))
+        path.addLine(to: at(head, -half))
+        path.closeSubpath()
+        return (at(neck, 0), path)
     }
 
     static func smoothPath(_ pts: [CGPoint]) -> CGPath {

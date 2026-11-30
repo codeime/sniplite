@@ -179,6 +179,12 @@ final class PinView: NSView {
         pin.zoom(by: dy > 0 ? step : 1 / step, around: NSEvent.mouseLocation)
     }
 
+    /// Two fingers pinching on a trackpad: zoom, about where they are.
+    override func magnify(with e: NSEvent) {
+        guard let pin else { return }
+        pin.zoom(by: max(0.5, 1 + e.magnification), around: NSEvent.mouseLocation)
+    }
+
     override func keyDown(with e: NSEvent) {
         let cmd = e.modifierFlags.contains(.command)
         switch (e.keyCode, e.charactersIgnoringModifiers?.lowercased() ?? "") {

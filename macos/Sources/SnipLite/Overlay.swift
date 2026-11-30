@@ -103,6 +103,7 @@ final class CaptureSession {
     }
 
     func finish() {
+        Toolbar.closeFloating()                            // the color picker
         for w in windows { w.overlay.goIdle(); w.orderOut(nil); w.close() }
         windows.removeAll()
         if CaptureSession.current === self { CaptureSession.current = nil }
@@ -216,7 +217,7 @@ final class OverlayView: NSView, NSTextViewDelegate {
     private var hoverAnnotation = false
     private var current: Annotation?
     private var tool: Tool?
-    private var colorIndex = Prefs.shared.colorIndex
+    private var baseColor = Prefs.shared.color        // opaque; the tool's opacity is added
     /// The tool whose size is shown and changed: the text being typed, the selected drawing's
     /// tool, or the tool in hand.
     private var widthTool: Tool {
@@ -229,7 +230,7 @@ final class OverlayView: NSView, NSTextViewDelegate {
         get { Prefs.shared.opacity(for: widthTool) }
         set { Prefs.shared.setOpacity(newValue, for: widthTool) }
     }
-    private var drawColor: NSColor { Palette.colors[colorIndex].withAlphaComponent(opacity) }
+    private var drawColor: NSColor { baseColor.withAlphaComponent(opacity) }
 
     /// That tool's own size (each tool keeps its own).
     private var width: CGFloat {
@@ -238,7 +239,7 @@ final class OverlayView: NSView, NSTextViewDelegate {
     }
     private var mosaicMode = Prefs.shared.mosaicMode
     private var mosaicSolid = Prefs.shared.mosaicSolid
-    private var scrollSum: CGFloat = 0           // trackpad scrolling, collected into width steps
+    private var wheel = WheelSteps()             // the wheel, or two fingers on a trackpad, in steps
     private var sizeHUDUntil = Date.distantPast  // the width preview at the mouse
     private let toolbar = Toolbar()
     private var textView: NSTextView?
@@ -266,11 +267,12 @@ final class OverlayView: NSView, NSTextViewDelegate {
         addSubview(toolbar)
         installLayers()
         toolbar.onTool = { [weak self] t in self?.setTool(t) }
-        toolbar.onColor = { [weak self] i in self?.pickColor(i) }
+        toolbar.onColor = { [weak self] c, live in self?.pickColor(c, live: live) }
         toolbar.onWidth = { [weak self] w in self?.pickSize(w) }
         toolbar.onOpacity = { [weak self] o in self?.pickOpacity(o) }
         toolbar.onMosaicMode = { [weak self] m in self?.pickMosaicMode(m) }
         toolbar.onMosaicSolid = { [weak self] on in self?.pickMosaicSolid(on) }
+        toolbar.onLineStyle = { [weak self] s in self?.pickLineStyle(s) }
         toolbar.onResize = { [weak self] in self?.placeToolbar() }
         toolbar.onCommand = { [weak self] c in self?.command(c) }
     }
@@ -559,8 +561,8 @@ final class OverlayView: NSView, NSTextViewDelegate {
                     push(Annotation(tool: .number, color: drawColor, width: width, points: [p], number: n))
                     drag = .none
                 default:
-                    current = Annotation(tool: t, color: drawColor, width: width,
-                                         mosaicMode: mosaicMode, solid: mosaicSolid, points: [p, p])
+                    current = Annotation(tool: t, color: drawColor, width: width, mosaicMode: mosaicMode, solid: mosaicSolid,
+                                         lineStyle: t.hasLineStyle ? Prefs.shared.lineStyle(for: t) : .solid, points: [p, p])
                     if current?.isStrokeLike == true { current?.points = [p] }
                     drag = .draw
                 }
@@ -723,34 +725,18 @@ final class OverlayView: NSView, NSTextViewDelegate {
         if mouseIsHere, chainStale(at: localMouse()) { mouseAt(localMouse()) }
         guard !chain.isEmpty else { return }
         // a wheel notch is one step; on a trackpad a step takes a deliberate swipe
-        let steps = scrollSteps(event, trackpadDistance: 30)
+        let steps = wheel.steps(event, every: 30)
         guard steps != 0 else { return }
         chainIndex = min(max(chainIndex + steps, 0), chain.count - 1)
         animateHole(to: hover)
         needsDisplay = true
     }
 
-    /// Whole steps from a scroll: one per wheel notch; on a trackpad one per `trackpadDistance`
-    /// points of swipe. Up is positive whatever the system's scroll direction; the coasting after
-    /// the fingers lift is ignored, so nothing keeps changing once you stop.
-    private func scrollSteps(_ e: NSEvent, trackpadDistance: CGFloat) -> Int {
-        guard e.momentumPhase.isEmpty else { return 0 }
-        var dy = e.scrollingDeltaY
-        if e.isDirectionInvertedFromDevice { dy = -dy }
-        if !e.hasPreciseScrollingDeltas { return abs(dy) > 0.1 ? (dy > 0 ? 1 : -1) : 0 }
-        if e.phase == .began || e.phase == .mayBegin { scrollSum = 0 }
-        scrollSum += dy
-        var steps = 0
-        while scrollSum >= trackpadDistance { steps += 1; scrollSum -= trackpadDistance }
-        while scrollSum <= -trackpadDistance { steps -= 1; scrollSum += trackpadDistance }
-        return steps
-    }
-
     /// With a tool, the wheel (or two fingers up / down on a trackpad) sets its width: border,
     /// line, arrow, text and number size, mosaic squares. Up makes it bigger, whichever way the
     /// system's scrolling direction is set.
     private func scrollWidth(_ e: NSEvent) {
-        let steps = scrollSteps(e, trackpadDistance: 8)
+        let steps = wheel.steps(e, every: 8)
         guard steps != 0 else { return }
         // the selected annotation, else the tool's next drawing
         let target: Annotation? = selected.map { annotations[$0] }
@@ -773,7 +759,7 @@ final class OverlayView: NSView, NSTextViewDelegate {
     }
 
     private func scrollOpacity(_ e: NSEvent) {
-        let steps = scrollSteps(e, trackpadDistance: 8)
+        let steps = wheel.steps(e, every: 8)
         guard steps != 0 else { return }
         if let k = selected, !annotations[k].hasColor { return }
         if selected == nil, tool == .mosaic, !mosaicSolid { return }
@@ -988,6 +974,7 @@ final class OverlayView: NSView, NSTextViewDelegate {
         tool = t
         toolbar.setWidth(width)                       // this tool's own size
         toolbar.setOpacity(opacity)                   // and opacity
+        if let t, t.hasLineStyle { toolbar.setLineStyle(Prefs.shared.lineStyle(for: t), notify: false) }   // and line style
         placeToolbar()
         updateCursor(mouse)
     }
@@ -1080,26 +1067,30 @@ final class OverlayView: NSView, NSTextViewDelegate {
             toolbar.setMosaicMode(a.mosaicMode, notify: false)
             toolbar.setMosaicSolid(a.solid, notify: false)
         }
-        if a.hasColor, let c = Palette.index(of: a.color) {
-            colorIndex = c
-            toolbar.setColor(c)
+        if a.hasColor {
+            baseColor = a.color.withAlphaComponent(1)
+            toolbar.setColor(baseColor)
         }
+        if a.tool.hasLineStyle { toolbar.setLineStyle(a.lineStyle, notify: false) }
         if a.hasColor {
             opacity = a.color.alphaComponent
             toolbar.setOpacity(a.color.alphaComponent)
         }
     }
 
-    private func pickColor(_ i: Int) {
-        colorIndex = i
-        Prefs.shared.colorIndex = i
+    /// A color from the palette, or (`live`) from the color picker as it moves: one undo step for
+    /// a pause of half a second.
+    private func pickColor(_ c: NSColor, live: Bool = false) {
+        baseColor = c
+        Prefs.shared.color = c
         // typing: the selected characters and what comes next, nothing else
         if textView != nil { restyleText(recolor: true); return }
         guard let k = selected else { return }
         var a = annotations[k]
         if a.tool == .mosaic { a.solid = true }              // a hide box or stroke: now in this color
-        saveUndo()
-        a.color = Palette.colors[i].withAlphaComponent(a.color.alphaComponent)
+        if !live || Date().timeIntervalSince(lastScrollEdit) > 0.5 { saveUndo() }
+        if live { lastScrollEdit = Date() }
+        a.color = c.withAlphaComponent(a.color.alphaComponent)
         a.colorRuns = []                                     // a selected text: all of it
         annotations[k] = a
     }
@@ -1132,6 +1123,14 @@ final class OverlayView: NSView, NSTextViewDelegate {
         setWidth(w, preview: false)
     }
 
+    /// A line style: for this tool's next drawings, and the selected one (one undo step).
+    private func pickLineStyle(_ s: LineStyle) {
+        Prefs.shared.setLineStyle(s, for: widthTool)
+        guard let k = selected, annotations[k].tool.hasLineStyle, annotations[k].lineStyle != s else { return }
+        saveUndo()
+        annotations[k].lineStyle = s
+    }
+
     private func pickMosaicMode(_ m: MosaicMode) {
         mosaicMode = m
         if let k = selected, annotations[k].tool == .mosaic, annotations[k].mosaicMode != m { selected = nil }
@@ -1157,7 +1156,7 @@ final class OverlayView: NSView, NSTextViewDelegate {
         reeditingText = true
         annotations.remove(at: i)
         selected = nil
-        if let c = Palette.index(of: a.color) { colorIndex = c; toolbar.setColor(c) }
+        baseColor = a.color.withAlphaComponent(1); toolbar.setColor(baseColor)
         Prefs.shared.setOpacity(a.color.alphaComponent, for: .text)
         toolbar.setOpacity(a.color.alphaComponent)
         Prefs.shared.setWidth(a.width, for: .text)

@@ -21,10 +21,15 @@ final class Prefs {
         get { d.object(forKey: "ocrEnabled") as? Bool ?? false }
         set { d.set(newValue, forKey: "ocrEnabled") }
     }
-    /// Index into Palette.colors and Palette.sizes, remembered between captures.
-    var colorIndex: Int {
-        get { d.object(forKey: "colorIndex") as? Int ?? 0 }
-        set { d.set(newValue, forKey: "colorIndex") }
+    /// The color drawn with (opaque; each tool has its own opacity), remembered between captures:
+    /// one of the palette's or any other picked. Before 1.0.14 it was a place in the palette.
+    var color: NSColor {
+        get {
+            if let h = d.string(forKey: "color"), let v = UInt32(h, radix: 16) { return Palette.color(v) }
+            let i = d.object(forKey: "colorIndex") as? Int ?? 0
+            return Palette.color(Palette.legacyHex[min(max(i, 0), Palette.legacyHex.count - 1)])
+        }
+        set { d.set(String(newValue.hexString.dropFirst()), forKey: "color") }
     }
     /// The width of the drawing tools (also sets text size, number size and mosaic squares).
     /// Where ⇧F1 (quick capture) saves: the Desktop unless chosen.
@@ -138,6 +143,12 @@ final class Prefs {
         opacities[t] = o
         d.set(Double(o), forKey: "opacity.\(t)")
     }
+
+    /// Each tool's line style too (shapes and the pen), remembered between captures.
+    func lineStyle(for t: Tool) -> LineStyle {
+        LineStyle(rawValue: d.string(forKey: "lineStyle.\(t)") ?? "") ?? .solid
+    }
+    func setLineStyle(_ s: LineStyle, for t: Tool) { d.set(s.rawValue, forKey: "lineStyle.\(t)") }
 
     func setWidth(_ w: CGFloat, for t: Tool) {
         widths[t] = w
@@ -974,7 +985,7 @@ private final class GlassPreview: NSView {
         for l in [glass, dim, tint] { bar.layer?.addSublayer(l) }
         dim.backgroundColor = CGColor(gray: 0, alpha: 0.4)
         addSubview(bar)
-        for n in ["rectangle", "circle", "arrow.up.right", "scribble", "character", "1.circle", "pin", "square.and.arrow.down", "xmark", "square.on.square"] {
+        for n in ["rectangle", "circle", "arrow.up.right", "scribble", ToolButton.markerIconName, "textformat", "1.circle", "pin", "square.and.arrow.down", "xmark", "square.on.square"] {
             let b = ToolButton(.symbol(n), tip: nil, size: 32)
             b.prominent = n == "square.on.square"
             b.inert = true
