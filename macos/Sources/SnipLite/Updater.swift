@@ -2,8 +2,9 @@ import AppKit
 
 /// Checks GitHub for a newer sniplite for Mac and puts it in place of this one.
 ///
-/// The check asks the GitHub API for the latest release of this repository: its version, its notes
-/// and the download's address come back, nothing is sent. Updating downloads the release's
+/// The check asks the GitHub API for this repository's recent releases and takes the highest
+/// version (not GitHub's "latest", which is the one finished last): its version, its notes and the
+/// download's address come back, nothing is sent. Updating downloads the release's
 /// zip, checks that it holds sniplite (its id and the version expected) with an intact signature,
 /// then, once sniplite has quit, a small script swaps the apps and opens the new one.
 @MainActor
@@ -58,7 +59,7 @@ final class Updater {
     static var current: String { Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0" }
 
     /// a > b, comparing the numbers between the dots.
-    static func newer(_ a: String, than b: String) -> Bool {
+    nonisolated static func newer(_ a: String, than b: String) -> Bool {
         let x = a.split(separator: ".").map { Int($0) ?? 0 }, y = b.split(separator: ".").map { Int($0) ?? 0 }
         for i in 0..<max(x.count, y.count) {
             let p = i < x.count ? x[i] : 0, q = i < y.count ? y[i] : 0
@@ -68,6 +69,23 @@ final class Updater {
     }
 
     // MARK: checking
+
+    /// Of the releases the API lists, the highest version that is published (not a draft or a
+    /// pre-release) and has the Mac zip.
+    nonisolated static func highest(_ list: [[String: Any]]) -> Release? {
+        list.compactMap { json -> Release? in
+            guard json["draft"] as? Bool != true, json["prerelease"] as? Bool != true,
+                  let tag = json["tag_name"] as? String, tag.hasPrefix("macos-v"),
+                  let page = (json["html_url"] as? String).flatMap(URL.init(string:)),
+                  let assets = json["assets"] as? [[String: Any]],
+                  let asset = assets.first(where: { ($0["name"] as? String)?.hasSuffix("_macos.zip") == true }),
+                  let zip = (asset["browser_download_url"] as? String).flatMap(URL.init(string:))
+            else { return nil }
+            return Release(version: String(tag.dropFirst("macos-v".count)), zip: zip, page: page,
+                           size: asset["size"] as? Int ?? 0, body: json["body"] as? String ?? "")
+        }
+        .max { newer($1.version, than: $0.version) }
+    }
 
     /// At start-up and every few hours: when automatic checks are on and their period
     /// (a day, a week or a month) has gone by since the last one.
@@ -86,7 +104,7 @@ final class Updater {
     func check(quiet: Bool = false) {
         switch state { case .checking, .downloading, .installing, .waiting: return; default: break }
         if !quiet { state = .checking }
-        var req = URLRequest(url: URL(string: "https://api.github.com/repos/\(Updater.repo)/releases/latest")!)
+        var req = URLRequest(url: URL(string: "https://api.github.com/repos/\(Updater.repo)/releases?per_page=30")!)
         req.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
         req.setValue("sniplite", forHTTPHeaderField: "User-Agent")
         req.timeoutInterval = 20
@@ -94,16 +112,10 @@ final class Updater {
             let result: Result<Release, Error> = Result {
                 if let error { throw error }
                 guard (response as? HTTPURLResponse)?.statusCode == 200, let data,
-                      let json = try JSONSerialization.jsonObject(with: data) as? [String: Any],
-                      let tag = json["tag_name"] as? String,
-                      let page = (json["html_url"] as? String).flatMap(URL.init(string:)),
-                      let assets = json["assets"] as? [[String: Any]],
-                      let zip = assets.first(where: { ($0["name"] as? String)?.hasSuffix("_macos.zip") == true })?["browser_download_url"] as? String,
-                      let zipURL = URL(string: zip)
+                      let list = try JSONSerialization.jsonObject(with: data) as? [[String: Any]],
+                      let r = Updater.highest(list)
                 else { throw UpdateError.message(L.t("updNoRelease")) }
-                let version = tag.replacingOccurrences(of: "macos-v", with: "").replacingOccurrences(of: "v", with: "")
-                let size = assets.first(where: { ($0["browser_download_url"] as? String) == zip })?["size"] as? Int ?? 0
-                return Release(version: version, zip: zipURL, page: page, size: size, body: json["body"] as? String ?? "")
+                return r
             }
             Task { @MainActor in
                 let u = Updater.shared

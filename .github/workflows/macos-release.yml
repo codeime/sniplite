@@ -1,6 +1,7 @@
 # sniplite for Mac: a tag "macos-v<version>" (e.g. macos-v1.0.0) builds the app, runs the tests
 # and publishes sniplite_<version>_macos.zip as a GitHub release, with notes in English and
 # Chinese (.github/release-notes.sh). Run by hand with a tag, it rewrites that release's notes.
+# Either way the highest version is left marked as the latest release.
 name: macOS release
 
 on:
@@ -40,6 +41,11 @@ jobs:
           .github/release-notes.sh "$VERSION"
           gh release create "$GITHUB_REF_NAME" "macos/build/sniplite_${VERSION}_macos.zip" \
             --title "sniplite for Mac ${VERSION}" --notes-file notes.md
+          # releases tagged close together can finish out of order, and GitHub takes the one
+          # finished last for the latest: the highest version is made the latest
+          newest=$(gh release list --limit 100 --exclude-drafts --exclude-pre-releases --json tagName -q '.[].tagName' \
+            | grep '^macos-v' | sort -V | tail -1)
+          gh release edit "$newest" --latest
 
   notes:
     if: github.event_name == 'workflow_dispatch'
@@ -53,3 +59,8 @@ jobs:
         run: |
           .github/release-notes.sh "${TAG#macos-v}"
           gh release edit "$TAG" --notes-file notes.md
+          # releases tagged close together can finish out of order, and GitHub takes the one
+          # finished last for the latest: the highest version is made the latest
+          newest=$(gh release list --limit 100 --exclude-drafts --exclude-pre-releases --json tagName -q '.[].tagName' \
+            | grep '^macos-v' | sort -V | tail -1)
+          gh release edit "$newest" --latest
