@@ -37,7 +37,7 @@ enum Capture {
         guard hasPermission else { return }
         Task {
             if #available(macOS 15.2, *) {
-                _ = await SCK.image(in: CGRect(x: 0, y: 0, width: 16, height: 16))
+                await SCK.measureAreaCapture()
                 return
             }
             guard let d = try? await displays().first else { return }

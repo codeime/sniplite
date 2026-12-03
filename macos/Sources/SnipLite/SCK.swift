@@ -15,7 +15,42 @@ enum SCK {
     /// An area of the screen, in global display coordinates (macOS 15.2 and later); nil if it failed.
     @available(macOS 15.2, *)
     static func image(in rect: CGRect) async -> CGImage? {
-        try? await bridge { SCScreenshotManager.captureImage(in: rect, completionHandler: $0) }
+        guard let img = try? await bridge({ SCScreenshotManager.captureImage(in: rect, completionHandler: $0) }) else { return nil }
+        // the hold macOS would keep for good, let go; only for an image that comes as the measured one did
+        if keptCount > 0, CFGetRetainCount(img) == keptCount { Unmanaged.passUnretained(img).release() }
+        return img
+    }
+
+    /// The area capture keeps a hold on every image it hands out that it never lets go (macOS 27
+    /// does): the image, and the screen-sized IOSurface under it, then stay for as long as the app
+    /// runs, held by the system outside the app's own memory (some 10 MB a capture on a Retina
+    /// display). When `measureAreaCapture` finds it does, this is the reference count such an image
+    /// has as it comes (0: it does not, or not known yet), and `image(in:)` lets that hold go.
+    /// (A single word: read from any thread, written on the main one.)
+    private static var keptCount = 0
+
+    /// Captures a small area and finds out whether macOS keeps a hold on it: once any hold of its
+    /// own is over, the image has one reference more than an image made here and brought through
+    /// the same steps. Measured twice, a second apart, so a hold that is only slow to end is not
+    /// taken for one kept. Also the warm-up capture.
+    @available(macOS 15.2, *)
+    static func measureAreaCapture() async {
+        guard let img = try? await bridge({ SCScreenshotManager.captureImage(in: CGRect(x: 0, y: 0, width: 16, height: 16),
+                                                                            completionHandler: $0) }) else { return }
+        let asItCame = CFGetRetainCount(img)
+        guard let own = try? await bridge({ $0(ownImage(), nil) }) else { return }
+        try? await Task.sleep(nanoseconds: 300_000_000)
+        let first = CFGetRetainCount(img)
+        try? await Task.sleep(nanoseconds: 1_000_000_000)
+        let second = CFGetRetainCount(img), mine = CFGetRetainCount(own)
+        let kept = first == second && second == mine + 1
+        if kept { Unmanaged.passUnretained(img).release() }
+        await MainActor.run { keptCount = kept ? asItCame : 0 }
+        Log.write("Area capture keeps its images: \(kept) (\(second) against \(mine), \(asItCame) as it came)")
+    }
+    private static func ownImage() -> CGImage? {
+        CGContext(data: nil, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(),
+                  bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)?.makeImage()
     }
 
     /// One display, as a filter and a configuration say; nil if it failed.
