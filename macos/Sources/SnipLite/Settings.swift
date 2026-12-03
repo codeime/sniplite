@@ -21,8 +21,8 @@ final class Prefs {
         get { d.object(forKey: "ocrEnabled") as? Bool ?? false }
         set { d.set(newValue, forKey: "ocrEnabled") }
     }
-    /// The color drawn with (opaque; each tool has its own opacity), remembered between captures:
-    /// one of the palette's or any other picked. Before 1.0.14 it was a place in the palette.
+    /// The color all tools shared before 1.0.16 (before 1.0.14, a place in the palette): each
+    /// tool's color until it has one of its own.
     var color: NSColor {
         get {
             if let h = d.string(forKey: "color"), let v = UInt32(h, radix: 16) { return Palette.color(v) }
@@ -31,6 +31,13 @@ final class Prefs {
         }
         set { d.set(String(newValue.hexString.dropFirst()), forKey: "color") }
     }
+    /// Each tool's color (opaque; its opacity is apart), remembered between captures: one of the
+    /// palette's or any other picked.
+    func color(for t: Tool) -> NSColor {
+        if let h = d.string(forKey: "color.\(t)"), let v = UInt32(h, radix: 16) { return Palette.color(v) }
+        return color
+    }
+    func setColor(_ c: NSColor, for t: Tool) { d.set(String(c.hexString.dropFirst()), forKey: "color.\(t)") }
     /// The width of the drawing tools (also sets text size, number size and mosaic squares).
     /// Where ⇧F1 (quick capture) saves: the Desktop unless chosen.
     var quickFolder: URL {

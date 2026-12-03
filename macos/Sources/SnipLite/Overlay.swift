@@ -217,7 +217,6 @@ final class OverlayView: NSView, NSTextViewDelegate {
     private var hoverAnnotation = false
     private var current: Annotation?
     private var tool: Tool?
-    private var baseColor = Prefs.shared.color        // opaque; the tool's opacity is added
     /// The tool whose size is shown and changed: the text being typed, the selected drawing's
     /// tool, or the tool in hand.
     private var widthTool: Tool {
@@ -229,6 +228,11 @@ final class OverlayView: NSView, NSTextViewDelegate {
     private var opacity: CGFloat {
         get { Prefs.shared.opacity(for: widthTool) }
         set { Prefs.shared.setOpacity(newValue, for: widthTool) }
+    }
+    /// That tool's own color (opaque; its opacity is added).
+    private var baseColor: NSColor {
+        get { Prefs.shared.color(for: widthTool) }
+        set { Prefs.shared.setColor(newValue, for: widthTool) }
     }
     private var drawColor: NSColor { baseColor.withAlphaComponent(opacity) }
 
@@ -974,6 +978,7 @@ final class OverlayView: NSView, NSTextViewDelegate {
         tool = t
         toolbar.setWidth(width)                       // this tool's own size
         toolbar.setOpacity(opacity)                   // and opacity
+        toolbar.setColor(baseColor)                   // and color
         if let t, t.hasLineStyle { toolbar.setLineStyle(Prefs.shared.lineStyle(for: t), notify: false) }   // and line style
         placeToolbar()
         updateCursor(mouse)
@@ -1082,7 +1087,6 @@ final class OverlayView: NSView, NSTextViewDelegate {
     /// a pause of half a second.
     private func pickColor(_ c: NSColor, live: Bool = false) {
         baseColor = c
-        Prefs.shared.color = c
         // typing: the selected characters and what comes next, nothing else
         if textView != nil { restyleText(recolor: true); return }
         guard let k = selected else { return }
@@ -1156,7 +1160,8 @@ final class OverlayView: NSView, NSTextViewDelegate {
         reeditingText = true
         annotations.remove(at: i)
         selected = nil
-        baseColor = a.color.withAlphaComponent(1); toolbar.setColor(baseColor)
+        Prefs.shared.setColor(a.color.withAlphaComponent(1), for: .text)
+        toolbar.setColor(a.color.withAlphaComponent(1))
         Prefs.shared.setOpacity(a.color.alphaComponent, for: .text)
         toolbar.setOpacity(a.color.alphaComponent)
         Prefs.shared.setWidth(a.width, for: .text)

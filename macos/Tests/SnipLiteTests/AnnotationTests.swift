@@ -202,6 +202,18 @@ struct NumberTests {
         Prefs.shared.color = NSColor(srgbRed: 0.2, green: 0.4, blue: 0.6, alpha: 1)
         #expect(Prefs.shared.color.hexString == "#336699")
     }
+
+    @Test func eachToolKeepsItsOwnColorStartingFromTheSharedOne() {
+        let d = UserDefaults.standard
+        let keys = ["color", "color.pen", "color.marker"]
+        let saved = keys.map { d.object(forKey: $0) }
+        defer { for (k, v) in zip(keys, saved) { d.set(v, forKey: k) } }
+        d.set("E53935", forKey: "color"); d.removeObject(forKey: "color.pen"); d.removeObject(forKey: "color.marker")
+        #expect(Prefs.shared.color(for: .pen).hexString == "#E53935")       // the color shared before
+        Prefs.shared.setColor(Palette.color(0xFDD835), for: .marker)
+        #expect(Prefs.shared.color(for: .marker).hexString == "#FDD835")
+        #expect(Prefs.shared.color(for: .pen).hexString == "#E53935")       // the pen's not changed
+    }
 }
 
 /// A wheel notch, as the system sends it.
