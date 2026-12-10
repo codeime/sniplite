@@ -21,6 +21,12 @@ final class Prefs {
         get { d.object(forKey: "ocrEnabled") as? Bool ?? false }
         set { d.set(newValue, forKey: "ocrEnabled") }
     }
+    /// The scrolling capture's button on the capture toolbar. Without it, ⌘L, the menu and the
+    /// shortcut still start one.
+    var longButton: Bool {
+        get { d.object(forKey: "longButton") as? Bool ?? true }
+        set { d.set(newValue, forKey: "longButton") }
+    }
     /// The color all tools shared before 1.0.16 (before 1.0.14, a place in the palette): each
     /// tool's color until it has one of its own.
     var color: NSColor {
@@ -185,10 +191,15 @@ final class Prefs {
 }
 
 /// A field that records a shortcut: click it, then press the keys. Delete or Backspace clears it.
-final class HotKeyField: NSButton {
+/// With the mouse on its row, a button at its end puts the default back (none, for some), once
+/// confirmed; not there while it is the default already. While it records, Cancel (or Esc, or a
+/// click anywhere else) keeps the old one.
+final class HotKeyField: NSButton, NSPopoverDelegate {
     var hotkey: HotKey? { didSet { refresh() } }
     var onChange: ((HotKey?) -> Void)?
-    private var recording = false { didSet { refresh(); HotKeyField.active = recording ? self : nil } }
+    private var recording = false {
+        didSet { refresh(); HotKeyField.active = recording ? self : nil; watchClicks(recording) }
+    }
 
     /// The field recording now: the event tap hands it the F keys (it would run their shortcuts
     /// otherwise, since on a Mac keyboard F1 without fn never reaches a key-down here).
@@ -202,21 +213,172 @@ final class HotKeyField: NSButton {
         window?.makeFirstResponder(nil)
     }
 
-    init(_ k: HotKey?) {
+    private let defaultKey: HotKey?
+
+    init(_ k: HotKey?, default def: HotKey? = nil) {
         hotkey = k
+        defaultKey = def
         super.init(frame: .zero)
         bezelStyle = .push
         controlSize = .small
-        font = .monospacedSystemFont(ofSize: 11.5, weight: .medium)
         setButtonType(.momentaryPushIn)
         target = self; action = #selector(start)
-        widthAnchor.constraint(equalToConstant: 120).isActive = true
+        widthAnchor.constraint(equalToConstant: Self.fieldWidth).isActive = true
+        resetButton.isBordered = false
+        resetButton.setButtonType(.momentaryChange)
+        resetButton.image = NSImage(systemSymbolName: "arrow.counterclockwise", accessibilityDescription: L.t("hkReset"))?
+            .withSymbolConfiguration(.init(pointSize: 10.5, weight: .semibold))
+        resetButton.imagePosition = .imageOnly
+        resetButton.contentTintColor = .secondaryLabelColor
+        resetButton.toolTip = L.t("hkReset")
+        resetButton.target = self; resetButton.action = #selector(askReset)
+        resetButton.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(resetButton)
+        cancelButton.isBordered = false
+        cancelButton.setButtonType(.momentaryChange)
+        cancelButton.attributedTitle = NSAttributedString(string: L.t("hkCancel"), attributes: [.font: NSFont.systemFont(ofSize: 9.5),
+                                                                                           .foregroundColor: NSColor.linkColor])
+        cancelButton.toolTip = L.t("hkCancelTip")
+        cancelButton.target = self; cancelButton.action = #selector(cancelRecording)
+        cancelButton.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(cancelButton)
+        NSLayoutConstraint.activate([
+            cancelButton.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -7),
+            cancelButton.centerYAnchor.constraint(equalTo: centerYAnchor),
+            resetButton.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -4),
+            resetButton.centerYAnchor.constraint(equalTo: centerYAnchor),
+            resetButton.widthAnchor.constraint(equalToConstant: 16), resetButton.heightAnchor.constraint(equalToConstant: 16),
+        ])
         refresh()
     }
     required init?(coder: NSCoder) { fatalError() }
 
+    let resetButton = NSButton(), cancelButton = NSButton()
+    private var clicks: Any?
+
+    @objc private func cancelRecording() { if recording { window?.makeFirstResponder(nil) } }
+
+    /// While recording, every shortcut is off: a click outside the field ends it (a click on an
+    /// empty part of the window would not, by itself).
+    private func watchClicks(_ on: Bool) {
+        if let c = clicks { NSEvent.removeMonitor(c); clicks = nil }
+        guard on else { return }
+        clicks = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] e in
+            if let self, e.window !== self.window || !self.bounds.contains(self.convert(e.locationInWindow, from: nil)) { self.cancelRecording() }
+            return e
+        }
+    }
+    private(set) var confirm: NSPopover?
+    private var rowArea: NSTrackingArea?
+    /// The mouse is on the field's row.
+    private(set) var rowHover = false { didSet { refresh() } }
+
+    /// The row whose hover shows the reset button.
+    func follow(_ row: NSView) {
+        let t = NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .activeInActiveApp, .inVisibleRect], owner: self, userInfo: nil)
+        row.addTrackingArea(t)
+        rowArea = t
+    }
+    override func mouseEntered(with e: NSEvent) {
+        if let t = rowArea, e.trackingArea === t { rowHover = true } else { super.mouseEntered(with: e) }
+    }
+    override func mouseExited(with e: NSEvent) {
+        if let t = rowArea, e.trackingArea === t { rowHover = false } else { super.mouseExited(with: e) }
+    }
+
+    /// Asks first, in a popover at the button.
+    @objc private func askReset() {
+        guard confirm == nil else { return }
+        let p = NSPopover()
+        p.behavior = .transient
+        p.delegate = self
+        p.contentViewController = NSViewController()
+        p.contentViewController?.view = confirmView()
+        confirm = p
+        p.show(relativeTo: resetButton.bounds, of: resetButton, preferredEdge: .maxY)
+    }
+
+    func confirmView() -> NSView {
+        let q = NSTextField(labelWithString: defaultKey.map { String(format: L.t("hkResetAsk"), $0.display) }
+                            ?? String(format: L.t("hkClearAsk"), hotkey?.display ?? ""))
+        q.font = .systemFont(ofSize: 12)
+        let no = NSButton(title: L.t("updCancel"), target: self, action: #selector(closeConfirm))
+        no.keyEquivalent = "\u{1b}"
+        let yes = NSButton(title: L.t(defaultKey == nil ? "hkClearYes" : "hkResetYes"), target: self, action: #selector(reset))
+        yes.keyEquivalent = "\r"
+        for b in [no, yes] { b.controlSize = .small; b.bezelStyle = .push }
+        let v = NSView()
+        for c in [q, no, yes] { c.translatesAutoresizingMaskIntoConstraints = false; v.addSubview(c) }
+        NSLayoutConstraint.activate([
+            q.topAnchor.constraint(equalTo: v.topAnchor, constant: 12),
+            q.leadingAnchor.constraint(equalTo: v.leadingAnchor, constant: 14),
+            q.trailingAnchor.constraint(lessThanOrEqualTo: v.trailingAnchor, constant: -14),
+            yes.topAnchor.constraint(equalTo: q.bottomAnchor, constant: 10),
+            yes.trailingAnchor.constraint(equalTo: v.trailingAnchor, constant: -14),
+            yes.bottomAnchor.constraint(equalTo: v.bottomAnchor, constant: -12),
+            no.centerYAnchor.constraint(equalTo: yes.centerYAnchor),
+            no.trailingAnchor.constraint(equalTo: yes.leadingAnchor, constant: -8),
+            no.leadingAnchor.constraint(greaterThanOrEqualTo: v.leadingAnchor, constant: 14),
+            v.widthAnchor.constraint(greaterThanOrEqualToConstant: 170),
+        ])
+        v.setFrameSize(v.fittingSize)
+        return v
+    }
+
+    @objc private func closeConfirm() { confirm?.close() }
+
+    @objc func reset() {
+        confirm?.close()
+        hotkey = defaultKey
+        onChange?(hotkey)
+    }
+
+    func popoverDidClose(_ n: Notification) { confirm = nil; refresh() }
+
     private func refresh() {
-        title = recording ? L.t("recordHint") : (hotkey?.display ?? L.t("none"))
+        // it stays while its question is open, wherever the mouse goes
+        resetButton.isHidden = recording || hotkey == defaultKey || !(rowHover || confirm != nil)
+        cancelButton.isHidden = !recording
+        let st = NSMutableParagraphStyle()
+        st.alignment = recording ? .left : .center             // left: room for Cancel
+        let t = NSMutableAttributedString(attributedString: recording ? Self.text(L.t("recordHint"), 11)
+                                          : hotkey.map { Self.keys($0, fitting: Self.fieldWidth - 48) } ?? Self.text(L.t("none"), 12))
+        t.addAttribute(.paragraphStyle, value: st, range: NSRange(location: 0, length: t.length))
+        alignment = st.alignment
+        attributedTitle = t
+    }
+
+    static let fieldWidth: CGFloat = 140
+
+    private static func text(_ s: String, _ size: CGFloat, _ c: NSColor = .labelColor) -> NSAttributedString {
+        NSAttributedString(string: s, attributes: [.font: NSFont.systemFont(ofSize: size), .foregroundColor: c])
+    }
+
+    /// A quieter + for keys of this size, raised to the middle of their height.
+    private static func plus(_ size: CGFloat) -> NSAttributedString {
+        let t = NSMutableAttributedString(attributedString: text("\u{2009}+\u{2009}", size - 1.5, .secondaryLabelColor))
+        let f = NSFont.systemFont(ofSize: size - 1.5) as CTFont
+        var c: UniChar = 0x2B, g = CGGlyph()
+        CTFontGetGlyphsForCharacters(f, &c, &g, 1)
+        let middle = CTFontGetBoundingRectsForGlyphs(f, .horizontal, &g, nil, 1).midY
+        t.addAttribute(.baselineOffset, value: NSFont.systemFont(ofSize: size).capHeight / 2 - middle, range: NSRange(location: 0, length: t.length))
+        return t
+    }
+
+    /// The keys with a quiet + between them. In the system's font, as in menus: the monospaced one
+    /// squeezes ⇧ ⌥ ⌘ into a letter's width. Smaller when there are many, so that they stay clear
+    /// of the reset button at the field's end.
+    static func keys(_ k: HotKey, fitting w: CGFloat) -> NSAttributedString {
+        var t = NSMutableAttributedString()
+        for size in [12, 11, 10, 9] as [CGFloat] {
+            t = NSMutableAttributedString()
+            for (i, p) in k.parts.enumerated() {
+                if i > 0 { t.append(plus(size)) }
+                t.append(text(p, size))
+            }
+            if t.size().width <= w { break }
+        }
+        return t
     }
 
     @objc private func start() {
@@ -240,7 +402,8 @@ final class HotKeyField: NSButton {
         guard recording else { super.keyDown(with: e); return }
         let code = Int(e.keyCode)
         if code == 0x35 { window?.makeFirstResponder(nil); return }                // Esc: keep the old one
-        if (code == 0x33 || code == 0x75) && e.modifierFlags.intersection(.deviceIndependentFlagsMask).isEmpty {
+        // no ⌘⌥⌃⇧: Caps Lock and fn (fn-Delete is Forward Delete) are flags too, and do not count
+        if (code == 0x33 || code == 0x75) && HotKey.carbonMods(e.modifierFlags) == 0 {
             hotkey = nil                                                           // Backspace / Delete
         } else {
             guard let label = HotKey.label(for: e) else { return }
@@ -434,19 +597,28 @@ final class SettingsWindow: NSWindowController, NSWindowDelegate {
     private func build() {
         // shortcuts
         let keyIcons: [HotAction: (String, NSColor)] = [
-            .capture: ("viewfinder", .systemBlue), .quickCapture: ("camera.fill", .systemIndigo),
+            .capture: ("viewfinder", .systemBlue), .longCapture: (ToolButton.longIconName, .systemPurple), .quickCapture: ("camera.fill", .systemIndigo),
             .pinClipboard: ("pin.fill", .systemOrange), .togglePins: ("eye.slash.fill", .systemTeal),
             .ocr: ("text.viewfinder", .systemGreen), .ocrCopy: ("list.clipboard.fill", .systemMint)]
         var rows: [NSView] = []
         for a in HotAction.allCases {
-            let f = HotKeyField(Prefs.shared.hotkey(a))
-            f.onChange = { [weak self] k in
+            let f = HotKeyField(Prefs.shared.hotkey(a), default: a.defaultKey)
+            f.onChange = { [weak self, weak f] k in
+                // one of sniplite's own already, its feature on or off: said which, the old one kept
+                if let k, let other = HotAction.using(k, but: a) {
+                    f?.hotkey = Prefs.shared.hotkey(a)
+                    HotKeyCenter.shared.registerAll()
+                    NSSound.beep()
+                    self?.say(String(format: L.t("hkTaken"), k.display, other.title), in: self?.keyNote, error: true)
+                    return
+                }
                 Prefs.shared.setHotkey(a, k)
                 self?.showKeys()
                 let failed = HotKeyCenter.shared.registerAll()
                 self?.say(failed.contains(a) ? L.t("hkConflict") : L.t("hkFoot"), in: self?.keyNote, error: failed.contains(a))
             }
             let r = row(keyIcons[a], a.title, nil, f)
+            f.follow(r)
             keyRows[a] = r
             // a shortcut whose feature is off says so, with the way to its switch
             if a == .quickCapture || a == .ocr || a == .ocrCopy, let text = r.arrangedSubviews.dropFirst().first as? NSStackView {
@@ -508,6 +680,8 @@ final class SettingsWindow: NSWindowController, NSWindowDelegate {
         quickRow = row(("camera.fill", .systemIndigo), L.t("quickEnable"), Self.quickDetail, toggle(Prefs.shared.quickEnabled, #selector(toggleQuick(_:))))
         let capture = stack([
             section(nil, [
+                row((ToolButton.longIconName, .systemPurple), L.t("longButton"), nil,
+                    toggle(Prefs.shared.longButton, #selector(toggleLongButton(_:)))),
                 ocrRow!,
             ]),
             section(L.t("quickTab"), [
@@ -807,6 +981,8 @@ final class SettingsWindow: NSWindowController, NSWindowDelegate {
         quickChanged()
     }
 
+    @objc private func toggleLongButton(_ b: NSSwitch) { Prefs.shared.longButton = b.state == .on }
+
     @objc private func togglePinTop(_ b: NSSwitch) {
         Prefs.shared.pinOnTop = b.state == .on
         PinWindow.applyLevelToAll()
@@ -902,6 +1078,12 @@ final class SettingsWindow: NSWindowController, NSWindowDelegate {
 
     func windowDidBecomeKey(_ notification: Notification) { refreshPermissions() }
 
+    /// Another app or window is used while a shortcut field records: it ends, or every shortcut
+    /// would stay off.
+    func windowDidResignKey(_ notification: Notification) {
+        if HotKeyField.active?.window === window { window?.makeFirstResponder(nil) }
+    }
+
     func windowWillClose(_ notification: Notification) {
         window?.makeFirstResponder(nil)
         Updater.shared.onChange[ObjectIdentifier(self)] = nil
@@ -928,7 +1110,12 @@ private final class IconTile: NSView {
     init(_ symbol: String, _ color: NSColor) {
         self.color = color
         super.init(frame: NSRect(x: 0, y: 0, width: 24, height: 24))
-        let img = NSImageView(image: NSImage(systemSymbolName: symbol, accessibilityDescription: nil) ?? NSImage())
+        var icon = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)
+        if symbol == ToolButton.longIconName {
+            icon = ToolButton.longIcon(line: 1.4)
+            icon?.size = NSSize(width: 15, height: 15)
+        }
+        let img = NSImageView(image: icon ?? NSImage())
         img.symbolConfiguration = .init(pointSize: 12, weight: .semibold)
         img.contentTintColor = .white
         img.translatesAutoresizingMaskIntoConstraints = false

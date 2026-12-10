@@ -276,3 +276,117 @@ struct NumberTests {
     #expect(tb.lineStyle == .dotted)
     #expect(told == [.solid, .dashDot, .dotted])
 }
+
+/// The scrolling capture is always in the menu, next to Capture, with no shortcut until one is set.
+@Suite(.serialized) struct LongCaptureActionTests {
+    @Test func inTheMenuWithNoShortcutAtFirst() {
+        #expect(HotAction.longCapture.defaultKey == nil)
+        #expect(Array(HotAction.active.prefix(2)) == [.capture, .longCapture])
+    }
+
+    @Test func aShortcutOfAnotherActionIsFound() {
+        #expect(HotAction.using(.f(1), but: .longCapture) == .capture)
+        #expect(HotAction.using(.f(1, shift: true), but: .longCapture) == .quickCapture)   // off, but its own
+        #expect(HotAction.using(.f(1), but: .capture) == nil)
+    }
+
+    @Test func theBrightnessKeysAreF1AndF2() {
+        #expect(TopRowKeys.fKey(systemKey: 3) == Int(HotKey.f(1).keyCode))
+        #expect(TopRowKeys.fKey(systemKey: 2) == Int(HotKey.f(2).keyCode))
+        #expect(TopRowKeys.fKey(systemKey: 0) == nil)                                      // volume: left alone
+    }
+
+    @Test func aShortcutIsKeptAndCleared() {
+        let d = UserDefaults.standard, key = "hotkey.longCapture", old = d.object(forKey: key)
+        defer { d.set(old, forKey: key) }
+        d.removeObject(forKey: key)
+        #expect(Prefs.shared.hotkey(.longCapture) == nil)
+        let k = HotKey.f(2)
+        Prefs.shared.setHotkey(.longCapture, k)
+        #expect(Prefs.shared.hotkey(.longCapture) == k)
+        Prefs.shared.setHotkey(.longCapture, nil)
+        #expect(Prefs.shared.hotkey(.longCapture) == nil)
+    }
+}
+
+/// A shortcut field: Delete clears it, whatever Caps Lock and fn say; its reset button shows with
+/// the mouse on the row, and puts the default back once confirmed.
+@MainActor @Suite(.serialized) struct HotKeyFieldTests {
+    private func field() -> (NSWindow, HotKeyField) {
+        let w = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 200, height: 60), styleMask: [.titled], backing: .buffered, defer: false)
+        w.isReleasedWhenClosed = false
+        let f = HotKeyField(.f(2))
+        f.translatesAutoresizingMaskIntoConstraints = false
+        w.contentView!.addSubview(f)
+        f.leadingAnchor.constraint(equalTo: w.contentView!.leadingAnchor, constant: 20).isActive = true
+        f.topAnchor.constraint(equalTo: w.contentView!.topAnchor, constant: 10).isActive = true
+        w.contentView!.layoutSubtreeIfNeeded()
+        return (w, f)
+    }
+
+    private func hover(_ f: HotKeyField, _ row: NSView, _ on: Bool) throws {
+        let t = try #require(row.trackingAreas.first { $0.owner === f })
+        let e = try #require(NSEvent.enterExitEvent(with: on ? .mouseEntered : .mouseExited, location: .zero, modifierFlags: [], timestamp: 0,
+                                                    windowNumber: 0, context: nil, eventNumber: 0, trackingNumber: unsafeBitCast(t, to: Int.self), userData: nil))
+        if on { f.mouseEntered(with: e) } else { f.mouseExited(with: e) }
+    }
+
+    @Test func resetShowsOnHoverAndGoesBackToTheDefault() throws {
+        let (w, f) = field()
+        let row = w.contentView!
+        f.follow(row)
+        var said: [HotKey?] = []
+        f.onChange = { said.append($0) }
+        #expect(f.resetButton.isHidden)                        // not till the mouse is on the row
+        try hover(f, row, true)
+        #expect(!f.resetButton.isHidden)
+        try hover(f, row, false)
+        #expect(f.resetButton.isHidden)
+        try hover(f, row, true)
+        f.reset()
+        #expect(f.hotkey == nil && said.count == 1 && said[0] == nil)
+        #expect(f.resetButton.isHidden)                        // the default already
+
+        let g = HotKeyField(nil, default: .f(1))               // cleared, with a default: F1 again
+        g.reset()
+        #expect(g.hotkey == .f(1))
+    }
+
+    @Test func keysAreShownWithPlusesAndFit() {
+        #expect(HotKey.f(1).parts == ["F1"])
+        #expect(HotKey.f(1, shift: true).parts == ["⇧", "F1"])
+        let long = HotKey(keyCode: 49, mods: 0x1B00, label: "Space")
+        #expect(long.parts == ["⌃", "⌥", "⇧", "⌘", "Space"])
+        #expect(HotKeyField.keys(long, fitting: HotKeyField.fieldWidth - 48).size().width <= HotKeyField.fieldWidth - 48)
+    }
+
+    @Test func cancelKeepsTheOldOne() {
+        let (w, f) = field()
+        var said = 0
+        f.onChange = { _ in said += 1 }
+        #expect(f.cancelButton.isHidden)
+        f.sendAction(f.action, to: f.target)                   // records
+        #expect(!f.cancelButton.isHidden && HotKeyField.active === f)
+        f.cancelButton.sendAction(f.cancelButton.action, to: f.cancelButton.target)
+        #expect(f.hotkey == .f(2) && said == 0)
+        #expect(f.cancelButton.isHidden && w.firstResponder !== f && HotKeyField.active == nil)
+        HotKeyCenter.shared.unregisterAll()
+    }
+
+    @Test func deleteClearsIt() throws {
+        let presses: [(UInt16, NSEvent.ModifierFlags)] = [(0x33, []), (0x33, .capsLock), (0x75, .function), (0x75, [.function, .capsLock])]
+        for (code, flags) in presses { try press(code, flags) }
+    }
+
+    private func press(_ code: UInt16, _ flags: NSEvent.ModifierFlags) throws {
+        let (w, f) = field()
+        f.sendAction(f.action, to: f.target)                   // records
+        #expect(w.firstResponder === f && f.resetButton.isHidden)
+        let e = try #require(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: flags, timestamp: 0, windowNumber: w.windowNumber,
+                                              context: nil, characters: "\u{7f}", charactersIgnoringModifiers: "\u{7f}", isARepeat: false, keyCode: code))
+        f.keyDown(with: e)
+        #expect(f.hotkey == nil)
+        #expect(w.firstResponder !== f)
+        HotKeyCenter.shared.unregisterAll()
+    }
+}

@@ -68,6 +68,54 @@ final class ToolButton: NSView {
         return img
     }()
 
+    /// The scrolling capture's icon: a long sheet, its top curled to the right and its bottom to the
+    /// left, with two pages' lines, the break between them (half-tone) and a scroll bar's thumb.
+    /// About 16 x 15.5 pt drawn, as the symbols beside it, the gaps inside it all alike.
+    static let longIconName = "sniplite.long"
+    static let longIcon = longIcon(line: 1.25)
+    /// `line`: thicker for the small white icon in Settings.
+    static func longIcon(line: CGFloat) -> NSImage {
+        let img = NSImage(size: NSSize(width: 18, height: 18), flipped: true) { _ in
+            let l: CGFloat = 4.8, r: CGFloat = 13.2, k: CGFloat = 1.6, t: CGFloat = 1.9, b: CGFloat = 16.1
+            func stroke(_ w: CGFloat, _ make: (NSBezierPath) -> Void) {
+                let p = NSBezierPath()
+                p.lineWidth = w; p.lineCapStyle = .round; p.lineJoinStyle = .round
+                make(p)
+                p.stroke()
+            }
+            NSColor.black.setStroke()
+            // the left side, the top and its curl; the right side, the bottom and its curl
+            stroke(line) { p in
+                p.move(to: NSPoint(x: l - k, y: b - 2 * k))
+                p.line(to: NSPoint(x: l, y: b - 2 * k))
+                p.line(to: NSPoint(x: l, y: t + k))
+                p.appendArc(withCenter: NSPoint(x: l + k, y: t + k), radius: k, startAngle: 180, endAngle: 270)
+                p.line(to: NSPoint(x: r + k, y: t))
+                p.appendArc(withCenter: NSPoint(x: r + k, y: t + k), radius: k, startAngle: 270, endAngle: 450)
+                p.line(to: NSPoint(x: r, y: t + 2 * k))
+            }
+            stroke(line) { p in
+                p.appendArc(withCenter: NSPoint(x: r + k, y: t + k), radius: k, startAngle: 270, endAngle: 180, clockwise: true)
+                p.line(to: NSPoint(x: r, y: b - k))
+                p.appendArc(withCenter: NSPoint(x: r - k, y: b - k), radius: k, startAngle: 0, endAngle: 90)
+                p.line(to: NSPoint(x: l - k, y: b))
+                p.appendArc(withCenter: NSPoint(x: l - k, y: b - k), radius: k, startAngle: 90, endAngle: 270)
+            }
+            stroke(line) { $0.appendArc(withCenter: NSPoint(x: l - k, y: b - k), radius: k, startAngle: 90, endAngle: 0, clockwise: true)
+                           $0.line(to: NSPoint(x: l, y: b - 2 * k)) }
+            for y in [6.1, 9, 11.9] as [CGFloat] {
+                NSColor.black.withAlphaComponent(y == 9 ? 0.45 : 1).setStroke()
+                // finer than the outline, as the lines inside the symbols beside it
+                stroke(line * 0.8) { $0.move(to: NSPoint(x: 6.9, y: y)); $0.line(to: NSPoint(x: 8.8, y: y)) }
+            }
+            NSColor.black.setStroke()
+            stroke(line * 1.2) { $0.move(to: NSPoint(x: 11, y: 7.4)); $0.line(to: NSPoint(x: 11, y: 10.6)) }
+            return true
+        }
+        img.isTemplate = true
+        return img
+    }
+
     /// The pin, tilted 45° (head up right, point down left): upright it stood taller than the
     /// other icons.
     static let tiltedPin: NSImage? = {
@@ -161,6 +209,7 @@ final class ToolButton: NSView {
         guard case .symbol(let name) = look else { return nil }
         if name == ToolButton.mosaicIconName { return ToolButton.mosaicIcon }
         if name == ToolButton.markerIconName { return ToolButton.markerIcon }
+        if name == ToolButton.longIconName { return ToolButton.longIcon }
         if name == "pin" { return ToolButton.tiltedPin }
         // the pen's scribble is drawn finer than the other symbols: one weight up, its lines match
         let weight: NSFont.Weight = name == "scribble" ? .medium : .regular
@@ -482,7 +531,7 @@ final class Toolbar: NSView {
         ]
         // typed out: older compilers cannot infer this through the ternary and enumerated()
         // the scrolling capture first in its group, as on Windows
-        let long: [(Command, String, String)] = [(.long, "rectangle.expand.vertical", L.t("long"))]
+        let long: [(Command, String, String)] = Prefs.shared.longButton ? [(.long, ToolButton.longIconName, L.t("long"))] : []
         let groups: [[(Command, String, String)]] = Prefs.shared.ocrEnabled ? [cmds, long + cmds2, cmds3] : [cmds, long + cmds3]
         for (i, group) in groups.enumerated() {
             if i > 0 { gap() }

@@ -3,11 +3,12 @@ import AppKit
 /// One capture: an overlay window on every screen, from the hotkey until copy / save / pin / cancel.
 final class CaptureSession {
     /// `editPin`: the capture screen opens on a pin, to draw on it; ✓ puts the result back in it.
-    enum Mode: Equatable { case normal, ocr, ocrCopy, editPin(PinWindow) }
+    /// `long`: the area chosen goes straight to the scrolling capture.
+    enum Mode: Equatable { case normal, long, ocr, ocrCopy, editPin(PinWindow) }
     /// The watchdog looks after the main thread while a capture is open (see Watchdog).
     static var current: CaptureSession? { didSet { if (current == nil) != (oldValue == nil) { Watchdog.shared.watch(current != nil) } } }
 
-    let mode: Mode
+    private(set) var mode: Mode
     private(set) var windows: [OverlayWindow] = []
 
     private init(mode: Mode) { self.mode = mode }
@@ -19,6 +20,7 @@ final class CaptureSession {
             if mode == .normal, Prefs.shared.captureCaptureScreen { grabCaptureScreen() }
             return
         }
+        if mode == .long, let s = current { s.goLong(); return }
         guard current == nil else {
             if mode == .normal, Prefs.shared.captureCaptureScreen { grabCaptureScreen() }
             return
@@ -104,6 +106,15 @@ final class CaptureSession {
         let key = windows.first { NSMouseInRect(mouse, $0.frame, false) } ?? windows.first
         key?.makeKeyAndOrderFront(nil)
         key?.overlay.mouseAt(key?.overlay.localMouse() ?? .zero)
+    }
+
+    /// The scrolling capture's shortcut with the capture screen open: the area chosen goes to it,
+    /// or the one chosen next. Not from text recognition or a pin, which are for something else.
+    private func goLong() {
+        guard mode == .normal else { return }
+        if let o = windows.map(\.overlay).first(where: { $0.isEditing }) { o.startLong(); return }
+        mode = .long
+        for w in windows { w.overlay.needsDisplay = true }
     }
 
     /// One overlay began editing: the others go quiet.
@@ -898,7 +909,7 @@ final class OverlayView: NSView, NSTextViewDelegate {
             return
         case 0x24, 0x4C: // Return, Enter
             if phase == .select, let h = hover { selection = h; enterEdit(after: false) }
-            if phase == .edit { command(.ok) }
+            if phase == .edit { command(session?.mode == .long ? .long : .ok) }
             return
         case 0x7B: nudge(-1, 0, shift); return
         case 0x7C: nudge(1, 0, shift); return
@@ -980,7 +991,7 @@ final class OverlayView: NSView, NSTextViewDelegate {
         needsDisplay = true
         if mouseIsHere { updateCursor(localMouse()) }        // Return or a pin: no mouse move yet
         guard act, let mode = session?.mode else { return }
-        if mode == .ocr { command(.ocr) } else if mode == .ocrCopy { command(.ocrCopy) }
+        if mode == .long { command(.long) } else if mode == .ocr { command(.ocr) } else if mode == .ocrCopy { command(.ocrCopy) }
     }
 
     private func setTool(_ t: Tool?) {
@@ -1023,7 +1034,7 @@ final class OverlayView: NSView, NSTextViewDelegate {
     private func refreshLong() {
         var pin = false
         if case .editPin = session?.mode { pin = true }
-        let on = annotations.isEmpty && session?.mode == .normal
+        let on = annotations.isEmpty && !pin
         toolbar.setEnabled(.long, on)
         toolbar.setTip(.long, L.t(pin ? "longNoPin" : annotations.isEmpty ? "long" : "longNoDrawings"))
     }
@@ -1382,6 +1393,9 @@ final class OverlayView: NSView, NSTextViewDelegate {
 
     // MARK: commands
 
+    var isEditing: Bool { phase == .edit }
+    func startLong() { command(.long) }
+
     private func command(_ c: Toolbar.Command) {
         switch c {
         case .undo:
@@ -1398,7 +1412,8 @@ final class OverlayView: NSView, NSTextViewDelegate {
         case .long:
             // the area keeps growing while the page under it is scrolled; drawings are not kept
             commitText()                                   // a text being typed is a drawing too
-            guard phase == .edit, session?.mode == .normal, annotations.isEmpty else { NSSound.beep(); return }
+            if case .editPin = session?.mode { NSSound.beep(); return }
+            guard phase == .edit, annotations.isEmpty else { NSSound.beep(); return }
             let area = selection, screen = shot.screen
             session?.finish()
             ScrollCapture.start(area: area, on: screen)
@@ -1482,8 +1497,30 @@ final class OverlayView: NSView, NSTextViewDelegate {
                                           cell: OverlayView.magCell, info: OverlayView.magInfo)
     private lazy var hud = DrawView { [unowned self] ctx in self.drawSizeHUD(ctx) }
 
+    /// Choosing the area of a scrolling capture: says so, as it begins once the area is chosen.
+    private lazy var longHint = DrawView { [unowned self] _ in self.drawLongHint() }
+    private static let longHintFont: [NSAttributedString.Key: Any] = [.font: NSFont.systemFont(ofSize: 14, weight: .medium), .foregroundColor: NSColor.white]
+
+    /// At the top of the screen with the mouse, at its bottom while the mouse is near; not while
+    /// dragging, when it could cover the area's edge.
+    private func longHintBox() -> CGRect? {
+        guard phase == .select, session?.mode == .long, drag.isIdle, mouseIsHere else { return nil }
+        let sz = (L.t("longPick") as NSString).size(withAttributes: Self.longHintFont)
+        let w = ceil(sz.width) + 32, h = ceil(sz.height) + 16
+        var box = CGRect(x: snap(bounds.midX - w / 2), y: 64, width: w, height: h)
+        if box.insetBy(dx: -60, dy: -60).contains(mouse) { box.origin.y = snap(bounds.height - 64 - h) }
+        return box
+    }
+
+    private func drawLongHint() {
+        guard let box = longHintBox() else { return }
+        NSColor(white: 0.08, alpha: 0.86).setFill()
+        NSBezierPath(roundedRect: box, xRadius: box.height / 2, yRadius: box.height / 2).fill()
+        (L.t("longPick") as NSString).draw(at: CGPoint(x: box.minX + 16, y: box.minY + 8), withAttributes: Self.longHintFont)
+    }
+
     private func installLayers() {
-        for v in [shapes, canvas, sizeLabel, magnifier, hud] as [NSView] {
+        for v in [shapes, canvas, sizeLabel, longHint, magnifier, hud] as [NSView] {
             addSubview(v, positioned: .below, relativeTo: toolbar)
         }
         shapes.frame = bounds
@@ -1529,6 +1566,7 @@ final class OverlayView: NSView, NSTextViewDelegate {
         }
         show(canvas, phase == .edit ? hole.map { $0.insetBy(dx: -16, dy: -16).intersection(bounds) } : nil)
         show(sizeLabel, hole.map { sizeLabelBox($0).insetBy(dx: -1, dy: -1) }, repaint: areaChanged)
+        show(longHint, longHintBox(), repaint: false)
         // only on the screen with the mouse: the others have no mouse position of their own
         // while dragging here it follows the drag, kept on this screen, even with the mouse beyond
         var showMag = phase == .select && (!drag.isIdle || (mouseIsHere && hasMouse))

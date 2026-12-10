@@ -2,9 +2,9 @@ import AppKit
 import ApplicationServices
 import Carbon.HIToolbox
 
-/// On a Mac keyboard F1, F3 and F4 send brightness down, Mission Control and Spotlight / Launchpad
+/// On a Mac keyboard F1 to F4 send brightness down and up, Mission Control and Spotlight / Launchpad
 /// unless fn is held, so a plain F1 never reaches a global shortcut. This event tap turns those keys
-/// back into F1 / F3 / F4 for the shortcuts that use them (the key then does only that), and it
+/// back into F1 … F4 for the shortcuts that use them (the key then does only that), and it
 /// catches real F-key shortcuts too, which some keyboards do not deliver to Carbon hotkeys.
 /// It needs the Accessibility permission; without it the Carbon hotkeys (fn + F1) still work.
 final class TopRowKeys {
@@ -15,6 +15,7 @@ final class TopRowKeys {
 
     private let nxSysDefined = CGEventType(rawValue: 14)!   // NX_SYSDEFINED
     private static let brightnessDown = 3                   // NX_KEYTYPE_BRIGHTNESS_DOWN
+    private static let brightnessUp = 2                     // NX_KEYTYPE_BRIGHTNESS_UP
     private static let missionControl: UInt16 = 160         // the F3 key without fn
     private static let spotlight: UInt16 = 177              // the F4 key without fn (newer keyboards)
     private static let launchpad: UInt16 = 131              // the F4 key without fn (older keyboards)
@@ -69,6 +70,15 @@ final class TopRowKeys {
         return mods
     }
 
+    /// The F key on which a Mac keyboard has this system key.
+    static func fKey(systemKey code: Int) -> Int? {
+        switch code {
+        case brightnessDown: return kVK_F1
+        case brightnessUp: return kVK_F2
+        default: return nil
+        }
+    }
+
     /// The shortcut bound to this F key with these modifiers, if any.
     private func action(fKey: Int, flags: CGEventFlags) -> HotAction? {
         var mods: UInt32 = 0
@@ -94,7 +104,8 @@ final class TopRowKeys {
             let code = (e.data1 & 0xFFFF0000) >> 16
             let state = (e.data1 & 0xFF00) >> 8           // 0xA: down, 0xB: up
             if state == 0xA { Log.write("system key \(code)") }
-            if code == Self.brightnessDown { fKey = kVK_F1; down = state == 0xA }
+            fKey = Self.fKey(systemKey: code)
+            down = state == 0xA
         } else {
             let code = UInt16(event.getIntegerValueField(.keyboardEventKeycode))
             switch code {

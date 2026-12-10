@@ -16,6 +16,9 @@ struct HotKey: Codable, Equatable {
         return s + label
     }
 
+    /// The keys one by one: the modifiers, then the key.
+    var parts: [String] { display.dropLast(label.count).map(String.init) + [label] }
+
     /// As a menu's key equivalent (the system draws it in the shortcut column): the key's
     /// character and the modifiers, or nil for a key a menu cannot show.
     var menuEquivalent: (key: String, mods: NSEvent.ModifierFlags)? {
@@ -79,7 +82,7 @@ struct HotKey: Codable, Equatable {
 
 /// What a global shortcut does; the defaults are the ones of the Windows version.
 enum HotAction: String, CaseIterable, Codable {
-    case capture, quickCapture, pinClipboard, togglePins, ocr, ocrCopy
+    case capture, longCapture, quickCapture, pinClipboard, togglePins, ocr, ocrCopy
 
     var isOCR: Bool { self == .ocr || self == .ocrCopy }
     /// The actions in use: the text ones only while text recognition is on.
@@ -87,9 +90,15 @@ enum HotAction: String, CaseIterable, Codable {
         allCases.filter { (!$0.isOCR || Prefs.shared.ocrEnabled) && ($0 != .quickCapture || Prefs.shared.quickEnabled) }
     }
 
+    /// The other action that has this shortcut, if any.
+    static func using(_ k: HotKey, but a: HotAction) -> HotAction? {
+        allCases.first { $0 != a && Prefs.shared.hotkey($0).map { $0.keyCode == k.keyCode && $0.mods == k.mods } == true }
+    }
+
     var title: String {
         switch self {
         case .capture: return L.t("capture")
+        case .longCapture: return L.t("longCapture")
         case .quickCapture: return L.t("quickCapture")
         case .pinClipboard: return L.t("pinClipboard")
         case .togglePins: return L.t("togglePins")
@@ -98,9 +107,11 @@ enum HotAction: String, CaseIterable, Codable {
         }
     }
 
-    var defaultKey: HotKey {
+    /// nil: none until the user sets one.
+    var defaultKey: HotKey? {
         switch self {
         case .capture: return .f(1)
+        case .longCapture: return nil
         case .quickCapture: return .f(1, shift: true)
         case .pinClipboard: return .f(3)
         case .togglePins: return .f(3, shift: true)

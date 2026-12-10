@@ -46,6 +46,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         if !HotAction.active.contains(a) { return }   // switched off (text recognition, quick capture)
         switch a {
         case .capture: CaptureSession.start(.normal)
+        case .longCapture: CaptureSession.start(.long)
         case .quickCapture: QuickCapture.run()
         case .ocr: CaptureSession.start(.ocr)
         case .ocrCopy: CaptureSession.start(.ocrCopy)
