@@ -5,6 +5,15 @@ set -e
 V="$1"
 NEW_EN="macos/release-notes/$V.en.md"
 NEW_ZH="macos/release-notes/$V.zh.md"
+# a pre-release (1.1.0-beta.1) is offered only to sniplite's own pre-releases
+case "$V" in
+  *-*)
+    UPDATE_EN="This is a pre-release: download it by hand. Once on it, Settings › Updates offers the later pre-releases and releases."
+    UPDATE_ZH="这是预发布版本，需要手动下载安装。装上之后，\"设置 › 更新\"会提供之后的预发布版本和正式版本。" ;;
+  *)
+    UPDATE_EN="Already on 1.0.2 or later? Settings › Updates installs it for you."
+    UPDATE_ZH="已经在用 1.0.2 或更新的版本？在\"设置 › 更新\"里可以直接更新。" ;;
+esac
 {
   echo "## English"
   echo
@@ -19,7 +28,7 @@ macOS 14 or later, Apple Silicon and Intel.
    \`xattr -dr com.apple.quarantine "/Applications/sniplite.app"\`
 3. Open it and allow Screen Recording and Accessibility on its permissions page.
 
-Already on 1.0.2 or later? Settings › Updates installs it for you.
+$UPDATE_EN
 
 For Windows, download sniplite from the original repository: https://github.com/MrTangLuyao/sniplite/releases
 
@@ -37,7 +46,7 @@ NOTES
    \`xattr -dr com.apple.quarantine "/Applications/sniplite.app"\`
 3. 打开后在权限页允许屏幕录制和辅助功能。
 
-已经在用 1.0.2 或更新的版本？在"设置 › 更新"里可以直接更新。
+$UPDATE_ZH
 
 Windows 版请到原仓库下载：https://github.com/MrTangLuyao/sniplite/releases
 NOTES

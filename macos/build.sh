@@ -8,6 +8,10 @@ cd "$(dirname "$0")"
 # the release workflow passes the tag's version; a local build takes the latest release tag
 VERSION=${VERSION:-$(git describe --tags --match 'macos-v*' --abbrev=0 2>/dev/null | sed 's/^macos-v//')}
 VERSION=${VERSION:-1.0.0}
+# CFBundleVersion takes numbers only: the version without its pre-release part, then the build
+# number when there is one (the release workflow's run number), so 1.1.0-beta.1, beta.2 and 1.1.0
+# each get a higher one (1.1.0.41, 1.1.0.42, 1.1.0.45)
+BUNDLE_VERSION=${VERSION%%-*}${BUILD_NUMBER:+.$BUILD_NUMBER}
 APP=build/sniplite.app
 ARCHS=${ARCHS:-"arm64 x86_64"}
 
@@ -53,7 +57,7 @@ cat > "$APP/Contents/Info.plist" <<PLIST
   <key>CFBundleIconFile</key><string>sniplite</string>
   <key>CFBundlePackageType</key><string>APPL</string>
   <key>CFBundleShortVersionString</key><string>$VERSION</string>
-  <key>CFBundleVersion</key><string>$VERSION</string>
+  <key>CFBundleVersion</key><string>$BUNDLE_VERSION</string>
   <key>LSMinimumSystemVersion</key><string>14.0</string>
   <key>LSUIElement</key><true/>
   <!-- malloc returns the screen images of a capture to the system at once instead of caching

@@ -74,3 +74,27 @@ private let body = """
     #expect(r?.zip.lastPathComponent == "sniplite_1.0.16_macos.zip" && r?.size == 7)
     #expect(Updater.highest([]) == nil)
 }
+
+@MainActor @Test func betasCompareAsSemanticVersions() {
+    #expect(Updater.newer("1.1.0-beta.1", than: "1.0.17"))
+    #expect(Updater.newer("1.1-beta.1", than: "1.0.17"))
+    #expect(Updater.newer("1.1.0", than: "1.1.0-beta.3"))
+    #expect(!Updater.newer("1.1.0-beta.3", than: "1.1.0"))
+    #expect(Updater.newer("1.1.0-beta.10", than: "1.1.0-beta.2"))
+    #expect(Updater.newer("1.1.0-rc.1", than: "1.1.0-beta.9"))
+    #expect(!Updater.newer("1.0.17", than: "1.1.0-beta.1"))
+    #expect(!Updater.newer("1.1.0-beta.1", than: "1.1.0-beta.1"))
+}
+
+/// A release is offered releases only; a beta is offered later betas and releases.
+@Test func betasGoToBetas() {
+    func release(_ v: String, pre: Bool) -> [String: Any] {
+        ["tag_name": "macos-v\(v)", "prerelease": pre, "html_url": "https://example.com/\(v)", "body": "",
+         "assets": [["name": "sniplite_\(v)_macos.zip", "browser_download_url": "https://example.com/\(v).zip", "size": 1]]]
+    }
+    let list = [release("1.0.17", pre: false), release("1.1.0-beta.1", pre: true), release("1.1.0-beta.2", pre: false)]
+    #expect(Updater.highest(list)?.version == "1.0.17")           // a beta tag not marked as one is still a beta
+    #expect(Updater.highest(list, betas: true)?.version == "1.1.0-beta.2")
+    #expect(Updater.highest(list + [release("1.1.0", pre: false)], betas: true)?.version == "1.1.0")
+    #expect(Updater.isPrerelease("1.1.0-beta.1") && !Updater.isPrerelease("1.0.17"))
+}

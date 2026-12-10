@@ -58,24 +58,53 @@ final class Updater {
 
     static var current: String { Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0" }
 
-    /// a > b, comparing the numbers between the dots.
+    /// a > b, as semantic versions: the numbers between the dots first; with those equal, a
+    /// version without a pre-release part ("1.1") is above its betas ("1.1-beta.2"), and betas
+    /// compare part by part ("beta.2" < "beta.10", "beta" < "rc").
     nonisolated static func newer(_ a: String, than b: String) -> Bool {
-        let x = a.split(separator: ".").map { Int($0) ?? 0 }, y = b.split(separator: ".").map { Int($0) ?? 0 }
+        func split(_ v: String) -> ([Int], [Substring]?) {
+            let parts = v.split(separator: "-", maxSplits: 1)
+            let core = (parts.first ?? "").split(separator: ".").map { Int($0) ?? 0 }
+            return (core, parts.count > 1 ? parts[1].split(separator: ".") : nil)
+        }
+        let (x, xp) = split(a), (y, yp) = split(b)
         for i in 0..<max(x.count, y.count) {
             let p = i < x.count ? x[i] : 0, q = i < y.count ? y[i] : 0
             if p != q { return p > q }
         }
-        return false
+        switch (xp, yp) {
+        case (nil, nil): return false
+        case (nil, _?): return true
+        case (_?, nil): return false
+        case let (s?, t?):
+            for i in 0..<max(s.count, t.count) {
+                guard i < s.count else { return false }   // fewer parts: lower
+                guard i < t.count else { return true }
+                if s[i] == t[i] { continue }
+                switch (Int(s[i]), Int(t[i])) {
+                case let (m?, n?): return m > n
+                case (_?, nil): return false              // numbers below words
+                case (nil, _?): return true
+                default: return s[i] > t[i]
+                }
+            }
+            return false
+        }
     }
+
+    /// Whether a version is a pre-release ("1.1-beta.1"). A pre-release of sniplite is offered the
+    /// pre-releases after it as well as the releases; a release is offered releases only.
+    nonisolated static func isPrerelease(_ v: String) -> Bool { v.contains("-") }
 
     // MARK: checking
 
-    /// Of the releases the API lists, the highest version that is published (not a draft or a
-    /// pre-release) and has the Mac zip.
-    nonisolated static func highest(_ list: [[String: Any]]) -> Release? {
+    /// Of the releases the API lists, the highest version that is published (not a draft; not a
+    /// pre-release unless `betas`) and has the Mac zip.
+    nonisolated static func highest(_ list: [[String: Any]], betas: Bool = false) -> Release? {
         list.compactMap { json -> Release? in
-            guard json["draft"] as? Bool != true, json["prerelease"] as? Bool != true,
+            guard json["draft"] as? Bool != true,
                   let tag = json["tag_name"] as? String, tag.hasPrefix("macos-v"),
+                  betas || (json["prerelease"] as? Bool != true && !isPrerelease(String(tag.dropFirst("macos-v".count)))),
                   let page = (json["html_url"] as? String).flatMap(URL.init(string:)),
                   let assets = json["assets"] as? [[String: Any]],
                   let asset = assets.first(where: { ($0["name"] as? String)?.hasSuffix("_macos.zip") == true }),
@@ -113,7 +142,7 @@ final class Updater {
                 if let error { throw error }
                 guard (response as? HTTPURLResponse)?.statusCode == 200, let data,
                       let list = try JSONSerialization.jsonObject(with: data) as? [[String: Any]],
-                      let r = Updater.highest(list)
+                      let r = Updater.highest(list, betas: Updater.isPrerelease(Updater.current))
                 else { throw UpdateError.message(L.t("updNoRelease")) }
                 return r
             }

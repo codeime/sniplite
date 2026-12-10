@@ -1,4 +1,4 @@
-# sniplite for Mac: a tag "macos-v<version>" (e.g. macos-v1.0.0) builds the app, runs the tests
+# sniplite for Mac: a tag "macos-v<version>" (e.g. macos-v1.0.0, or macos-v1.1.0-beta.1 for a pre-release) builds the app, runs the tests
 # and publishes sniplite_<version>_macos.zip as a GitHub release, with notes in English and
 # Chinese (.github/release-notes.sh). Run by hand with a tag, it rewrites that release's notes.
 # Either way the highest version is left marked as the latest release.
@@ -32,6 +32,8 @@ jobs:
 
       - name: Build
         working-directory: macos
+        env:
+          BUILD_NUMBER: ${{ github.run_number }}
         run: ./build.sh --zip
 
       - name: Release
@@ -39,8 +41,11 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           .github/release-notes.sh "$VERSION"
+          # a version with a pre-release part (1.1-beta.1) is published as a pre-release: only
+          # sniplite's own pre-releases are offered it, and it never becomes the latest
+          pre=""; case "$VERSION" in *-*) pre="--prerelease";; esac
           gh release create "$GITHUB_REF_NAME" "macos/build/sniplite_${VERSION}_macos.zip" \
-            --title "sniplite for Mac ${VERSION}" --notes-file notes.md
+            --title "sniplite for Mac ${VERSION}" --notes-file notes.md $pre
           # releases tagged close together can finish out of order, and GitHub takes the one
           # finished last for the latest: the highest version is made the latest
           newest=$(gh release list --limit 100 --exclude-drafts --exclude-pre-releases --json tagName -q '.[].tagName' \
