@@ -56,7 +56,7 @@ final class Updater {
     private var waiting: Timer?
     private var unpacked: URL?                // the new app, while it waits
 
-    static var current: String { Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0" }
+    nonisolated static var current: String { Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0" }
 
     /// a > b, as semantic versions: the numbers between the dots first; with those equal, a
     /// version without a pre-release part ("1.1") is above its betas ("1.1-beta.2"), and betas
