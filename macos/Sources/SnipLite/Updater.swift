@@ -249,13 +249,13 @@ final class Updater {
 
     /// Not in the middle of a capture: what is drawn in it would be lost.
     private func swapWhenFree(_ new: URL, replacing app: URL) {
-        if CaptureSession.current == nil { Updater.swap(new, app); return }
+        if CaptureSession.current == nil && !ScrollCapture.isActive { Updater.swap(new, app); return }
         unpacked = new
         state = .waiting
         waiting?.invalidate()
         let t = Timer(timeInterval: 0.5, repeats: true) { t in
             MainActor.assumeIsolated {
-                guard CaptureSession.current == nil else { return }
+                guard CaptureSession.current == nil, !ScrollCapture.isActive else { return }
                 t.invalidate()
                 Updater.shared.waiting = nil
                 Updater.shared.unpacked = nil

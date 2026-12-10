@@ -52,20 +52,59 @@ enum OCR {
         guard let src = CGImageSourceCreateWithURL(URL(fileURLWithPath: path) as CFURL, nil),
               let img = CGImageSourceCreateImageAtIndex(src, 0, nil) else { return 1 }
         let req = request()
-        do { try VNImageRequestHandler(cgImage: img, options: [:]).perform([req]) } catch { return 2 }
         var out = ""
-        for o in req.results ?? [] {
-            guard let best = o.topCandidates(1).first else { continue }
-            let s = best.string
-            // a character or two, at the lowest confidence there is (0.3): an icon taken for text
-            if best.confidence < 0.31, s.count <= 2 { continue }
-            let b = o.boundingBox  // normalized, bottom-left origin
-            let w = CGFloat(img.width), h = CGFloat(img.height)
-            let line = s.replacingOccurrences(of: "\n", with: " ").replacingOccurrences(of: "\t", with: " ")
-            out += String(format: "%.1f %.1f %.1f %.1f\t", b.minX * w, (1 - b.maxY) * h, b.width * w, b.height * h) + line + "\n"
+        var above: [CGRect] = []                                   // kept from the slice before, in the overlap
+        for t in slices(width: img.width, height: img.height) {
+            var kept: [CGRect] = []
+            let part = t.rows.count == img.height ? img : img.cropping(to: CGRect(x: 0, y: t.rows.lowerBound, width: img.width, height: t.rows.count))
+            guard let part else { return 2 }
+            do { try VNImageRequestHandler(cgImage: part, options: [:]).perform([req]) } catch { return 2 }
+            let w = CGFloat(part.width), h = CGFloat(part.height), y0 = CGFloat(t.rows.lowerBound)
+            for o in req.results ?? [] {
+                guard let best = o.topCandidates(1).first else { continue }
+                let s = best.string
+                // a character or two, at the lowest confidence there is (0.3): an icon taken for text
+                if best.confidence < 0.31, s.count <= 2 { continue }
+                let b = o.boundingBox  // normalized, bottom-left origin
+                let y = y0 + (1 - b.maxY) * h, bh = b.height * h
+                // where the slices meet, the two may put a line's middle either side: the lower slice
+                // takes a little before, unless the upper one has it already
+                let box = CGRect(x: b.minX * w, y: y, width: b.width * w, height: bh), mid = Int(y + bh / 2)
+                guard mid < t.own.upperBound, mid >= t.own.lowerBound - (t.own.lowerBound > 0 ? 50 : 0),
+                      !above.contains(where: { same($0, box) }) else { continue }
+                kept.append(box)
+                let line = s.replacingOccurrences(of: "\n", with: " ").replacingOccurrences(of: "\t", with: " ")
+                out += String(format: "%.1f %.1f %.1f %.1f\t", b.minX * w, y, b.width * w, bh) + line + "\n"
+            }
+            FileHandle.standardOutput.write(out.data(using: .utf8) ?? Data())
+            out = ""
+            above = kept.filter { $0.maxY > CGFloat(t.own.upperBound - 200) }
         }
-        FileHandle.standardOutput.write(out.data(using: .utf8) ?? Data())
         return 0
+    }
+
+    /// A picture much taller than wide (a scrolling capture) read in slices: Vision makes a picture
+    /// smaller to read it, and one many screens tall would be made too small to read. The slices
+    /// overlap by more than a line is tall; a line is kept from the slice its middle is in the own
+    /// part of (`own`: the slice less half the overlap at each end shared with another), where it
+    /// is whole. Others: one slice, all of it.
+    /// The same line, read by two slices.
+    private static func same(_ a: CGRect, _ b: CGRect) -> Bool {
+        let i = a.intersection(b)
+        return !i.isNull && i.height > min(a.height, b.height) / 2 && i.width > min(a.width, b.width) / 3
+    }
+
+    static func slices(width w: Int, height h: Int) -> [(rows: Range<Int>, own: Range<Int>)] {
+        let tall = min(max(w * 3 / 2, 1600), 4000), overlap = 300
+        guard h > tall + tall / 2 else { return [(0..<h, 0..<h)] }
+        let n = Int((Double(h - overlap) / Double(tall - overlap)).rounded(.up))
+        let step = Double(h - overlap) / Double(n)            // equal slices, the last one not a sliver
+        let start = (0...n).map { $0 == n ? h - overlap : Int((Double($0) * step).rounded()) }
+        // slice i: from start[i] to the overlap past start[i + 1]; it and the next split the overlap
+        return (0..<n).map { i in
+            (start[i]..<start[i + 1] + overlap,
+             (i == 0 ? 0 : start[i] + overlap / 2)..<(i == n - 1 ? h : start[i + 1] + overlap / 2))
+        }
     }
 
     /// Recognizes in a child process: Vision keeps its models (over 100 MB) for the life of the
@@ -90,11 +129,13 @@ enum OCR {
 
     /// The pieces of text the helper found (pixels from the top left), or nil if it failed.
     private static func runHelper(_ img: CGImage) -> [(CGRect, String)]? {
-        // uncompressed: a whole screen as PNG takes 150 ms to write and read, as TIFF 15
+        // uncompressed: a whole screen as PNG takes 150 ms to write and read, as TIFF 15; written
+        // from the picture to the file, with no copy of it in memory (a long one is large)
         let url = FileManager.default.temporaryDirectory.appendingPathComponent("sniplite-ocr-\(UUID().uuidString).tiff")
         defer { try? FileManager.default.removeItem(at: url) }
-        guard let data = NSBitmapImageRep(cgImage: img).representation(using: .tiff, properties: [.compressionMethod: NSBitmapImageRep.TIFFCompression.none.rawValue]),
-              (try? data.write(to: url)) != nil, let exe = Bundle.main.executablePath else { return nil }
+        guard let dest = CGImageDestinationCreateWithURL(url as CFURL, "public.tiff" as CFString, 1, nil) else { return nil }
+        CGImageDestinationAddImage(dest, img, [kCGImagePropertyTIFFDictionary: [kCGImagePropertyTIFFCompression: 1]] as CFDictionary)
+        guard CGImageDestinationFinalize(dest), let exe = Bundle.main.executablePath else { return nil }
         let p = Process()
         p.executableURL = URL(fileURLWithPath: exe)
         p.arguments = ["--ocr-helper", url.path]
@@ -102,9 +143,10 @@ enum OCR {
         p.standardOutput = pipe
         p.standardError = FileHandle.nullDevice
         guard (try? p.run()) != nil else { return nil }
-        // a helper that hangs is stopped after 60 s
+        // a helper that hangs is stopped after 60 s, and 20 s more for each more slice
         let watchdog = DispatchWorkItem { if p.isRunning { p.terminate() } }
-        DispatchQueue.global().asyncAfter(deadline: .now() + 60, execute: watchdog)
+        let more = Double(slices(width: img.width, height: img.height).count - 1) * 20
+        DispatchQueue.global().asyncAfter(deadline: .now() + 60 + more, execute: watchdog)
         let out = pipe.fileHandleForReading.readDataToEndOfFile()
         p.waitUntilExit()
         watchdog.cancel()

@@ -13,6 +13,12 @@ final class CaptureSession {
     private init(mode: Mode) { self.mode = mode }
 
     static func start(_ mode: Mode = .normal) {
+        // a scrolling capture going on: as with the capture screen open, it goes on; the hidden
+        // switch takes the screen as it looks, the scrolling capture with it
+        if ScrollCapture.isActive {
+            if mode == .normal, Prefs.shared.captureCaptureScreen { grabCaptureScreen() }
+            return
+        }
         guard current == nil else {
             if mode == .normal, Prefs.shared.captureCaptureScreen { grabCaptureScreen() }
             return
@@ -49,7 +55,10 @@ final class CaptureSession {
         let screen = NSScreen.screens.first { NSMouseInRect(mouse, $0.frame, false) } ?? NSScreen.main
         Notice.hide()                                      // the last one's: not in this picture
         Task { @MainActor in
-            guard let s = screen, let shot = try? await Capture.captureAll(only: s).first else { NSSound.beep(); return }
+            ScrollCapture.current?.inPictures(true)        // the screen as it looks: a scrolling capture too
+            let taken = try? await Capture.captureAll(only: screen ?? NSScreen.screens[0]).first
+            ScrollCapture.current?.inPictures(false)
+            guard let s = screen, let shot = taken else { NSSound.beep(); return }
             let rep = NSBitmapImageRep(cgImage: shot.image)
             rep.size = s.frame.size
             Clipboard.copy(shot.image, size: s.frame.size)
@@ -204,7 +213,7 @@ final class OverlayView: NSView, NSTextViewDelegate {
 
     private(set) var selection: CGRect = .zero
     /// Any change shows at once, as it happens (a color, an opacity or a size picked while dragging).
-    private var annotations: [Annotation] = [] { didSet { needsDisplay = true } }
+    private var annotations: [Annotation] = [] { didSet { needsDisplay = true; refreshLong() } }
     /// Undo and redo keep whole states, so moving, reshaping, recoloring and resizing undo too.
     private var undoStack: [[Annotation]] = []
     private var redoStack: [[Annotation]] = []
@@ -904,6 +913,7 @@ final class OverlayView: NSView, NSTextViewDelegate {
             case "t": command(.pin)
             case "o": command(.ocr)
             case "c": shift ? command(.ocrCopy) : command(.ok)
+            case "l": command(.long)
             case "q", "w": session?.finish()
             default: break
             }
@@ -965,6 +975,7 @@ final class OverlayView: NSView, NSTextViewDelegate {
         session?.editing(on: self)
         toolbar.isHidden = false
         toolbar.setEnabled(.undo, false); toolbar.setEnabled(.redo, false)
+        refreshLong()
         placeToolbar()
         needsDisplay = true
         if mouseIsHere { updateCursor(localMouse()) }        // Return or a pin: no mouse move yet
@@ -1005,6 +1016,16 @@ final class OverlayView: NSView, NSTextViewDelegate {
         undoStack.append(s)
         redoStack.removeAll()
         refreshUndo()
+    }
+
+    /// The scrolling capture keeps no drawings (it is a new picture, made as the page scrolls):
+    /// off while there are some, and when editing a pin, saying why.
+    private func refreshLong() {
+        var pin = false
+        if case .editPin = session?.mode { pin = true }
+        let on = annotations.isEmpty && session?.mode == .normal
+        toolbar.setEnabled(.long, on)
+        toolbar.setTip(.long, L.t(pin ? "longNoPin" : annotations.isEmpty ? "long" : "longNoDrawings"))
     }
 
     private func refreshUndo() {
@@ -1374,6 +1395,13 @@ final class OverlayView: NSView, NSTextViewDelegate {
             session?.finish()
         case .ocr where !Prefs.shared.ocrEnabled, .ocrCopy where !Prefs.shared.ocrEnabled:
             return
+        case .long:
+            // the area keeps growing while the page under it is scrolled; drawings are not kept
+            commitText()                                   // a text being typed is a drawing too
+            guard phase == .edit, session?.mode == .normal, annotations.isEmpty else { NSSound.beep(); return }
+            let area = selection, screen = shot.screen
+            session?.finish()
+            ScrollCapture.start(area: area, on: screen)
         default:
             guard phase == .edit, let img = render() else { return }
             let rect = globalSelection()

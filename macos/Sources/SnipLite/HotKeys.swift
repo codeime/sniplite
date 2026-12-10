@@ -133,7 +133,29 @@ final class HotKeyCenter {
 
     private func fire(_ id: UInt32) {
         Log.write(String(format: "hotkey %u", id))
-        if let a = actions[id] { handler?(a) }
+        if let a = actions[id] { handler?(a) } else if let t = temporary[id] { t.1() }
+    }
+
+    /// Keys taken for a while, without modifiers (the scrolling capture's Esc and Return, while the
+    /// keyboard stays with the app being scrolled): their ids, their refs and what they do.
+    private var temporary: [UInt32: (EventHotKeyRef, () -> Void)] = [:]
+    private var nextTemporary: UInt32 = 1000
+
+    /// Takes a key everywhere until `unregisterTemporary`; nil if another app has it.
+    func registerTemporary(keyCode: UInt32, mods: UInt32 = 0, _ action: @escaping () -> Void) -> Int? {
+        install()
+        nextTemporary += 1
+        let id = nextTemporary
+        var ref: EventHotKeyRef?
+        let st = RegisterEventHotKey(keyCode, mods, EventHotKeyID(signature: OSType(0x534E504C), id: id),
+                                     GetApplicationEventTarget(), 0, &ref)
+        guard st == noErr, let ref else { return nil }
+        temporary[id] = (ref, action)
+        return Int(id)
+    }
+
+    func unregisterTemporary(_ id: Int) {
+        if let (ref, _) = temporary.removeValue(forKey: UInt32(id)) { UnregisterEventHotKey(ref) }
     }
 
     /// Unregisters everything and registers the shortcuts in Prefs. Returns the actions that failed.

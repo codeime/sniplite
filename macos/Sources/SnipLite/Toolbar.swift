@@ -150,7 +150,7 @@ final class ToolButton: NSView {
         return img
     }()
     /// What it does, shown by the toolbar while the mouse is on it.
-    private(set) var tip: String?
+    var tip: String? { didSet { setAccessibilityHelp(tip) } }
     var selected = false { didSet { needsDisplay = true } }
     var enabled = true { didSet { needsDisplay = true } }
     var onClick: (() -> Void)?
@@ -242,7 +242,7 @@ final class ToolButton: NSView {
 
 /// The toolbar beside the selection: the tools, then the commands; a second row of sizes and colors.
 final class Toolbar: NSView {
-    enum Command { case undo, redo, ocr, ocrCopy, pin, save, close, ok }
+    enum Command { case undo, redo, long, ocr, ocrCopy, pin, save, close, ok }
 
     var onTool: ((Tool?) -> Void)?
     var onCommand: ((Command) -> Void)?
@@ -481,7 +481,9 @@ final class Toolbar: NSView {
             (.close, "xmark", L.t("close")), (.ok, "square.on.square", L.t("ok")),   // copy: the main action
         ]
         // typed out: older compilers cannot infer this through the ternary and enumerated()
-        let groups: [[(Command, String, String)]] = Prefs.shared.ocrEnabled ? [cmds, cmds2, cmds3] : [cmds, cmds3]
+        // the scrolling capture first in its group, as on Windows
+        let long: [(Command, String, String)] = [(.long, "rectangle.expand.vertical", L.t("long"))]
+        let groups: [[(Command, String, String)]] = Prefs.shared.ocrEnabled ? [cmds, long + cmds2, cmds3] : [cmds, long + cmds3]
         for (i, group) in groups.enumerated() {
             if i > 0 { gap() }
             for (c, sym, tip) in group {
@@ -803,6 +805,8 @@ final class Toolbar: NSView {
         onWidth?(w)
     }
     func setEnabled(_ c: Command, _ on: Bool) { commandButtons[c]?.enabled = on }
+    /// A command's tip, when it changes with what can be done (why it is off).
+    func setTip(_ c: Command, _ tip: String) { commandButtons[c]?.tip = tip }
 }
 
 /// The size slider: a wedge track, thin on the left and thick on the right (small to big), and a

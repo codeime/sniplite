@@ -42,7 +42,7 @@ final class UpdateWindow: NSObject, NSWindowDelegate {
 
     /// A capture is open, permissions are being given, or the screen is locked. (The tests take its place.)
     static var busy: () -> Bool = {
-        if CaptureSession.current != nil || PermissionsWindow.shared?.window?.isVisible == true { return true }
+        if CaptureSession.current != nil || ScrollCapture.isActive || PermissionsWindow.shared?.window?.isVisible == true { return true }
         let session = CGSessionCopyCurrentDictionary() as? [String: Any]
         return (session?["CGSSessionScreenIsLocked"] as? Bool) == true || (session?["kCGSSessionOnConsoleKey"] as? Bool) == false
     }

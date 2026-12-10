@@ -28,6 +28,7 @@ The Windows version (`../src`) is unchanged; this folder is a separate program.
 - **Edit afterwards**: click anything drawn to select it (with a tool, drawings of that tool; others are drawn over): drag it from anywhere in its dashed box to move it, drag the ends of a line or arrow, or the corners of anything else to resize it, the arrow keys nudge it, scroll to change its width or size, click a color to recolor it, Delete removes it, double-click a text to edit it. While typing, drag the box's edge to move it and its corners to scale it. With the mouse away, their marks fade; they stay selected, so the toolbar, Delete and the arrow keys still act on them. All of it undoes with ⌘Z.
 - **Smooth**: the highlight glides from one window or element to the next.
 - **Copy, save, pin**: Enter copies, ⌘S saves (PNG or JPEG), ⌘T pins the capture above other windows. Pins move, zoom with the wheel, change opacity with ⌥ + wheel, copy, save and read their text, and can be drawn on again (Edit, ⌘E: the capture tools open on the pin, the copy button (or Enter) puts the result back).
+- **Long screenshots**: select an area, click the long-screenshot button (or ⌘L), then scroll the page under it, up or down, with the wheel or the trackpad; the picture grows as you scroll. A header or a footer that stays (a sticky title bar, a toolbar, a floating button) appears once. A strip beside the area shows the picture so far, with the part on screen marked; the frame turns orange when the page moved too fast (scroll back a little) and the bar says so. Enter or the copy button finishes; the bar also saves, pins or reads the text. Esc asks once before throwing a long picture away. It is stitched as frames arrive, about 1 ms each, in memory reserved as it is used; up to 32,000 pixels tall.
 - **Text recognition** (optional, off by default): read the text of a capture; tables keep their columns (tab-separated, or Markdown). It runs on this Mac with Apple's Vision, in a short-lived helper process, so its models do not stay in memory.
 - **Light**: about 15–25 MB of memory while idle.
 - **Looks**: light, dark or as macOS is; how much shows through the toolbar can be set, with a preview. Notices (copied, saved, text recognition) all show at one place you choose.
@@ -75,6 +76,7 @@ The same as on Windows, with ⌘ in place of Ctrl. They can be changed in Settin
 | **Enter** / double-click | Copy the capture |
 | **⌘S** | Save the capture |
 | **⌘T** / middle click | Pin the capture |
+| **⌘L** | Long screenshot of the selection (then scroll; Enter finishes, Esc cancels) |
 | **⌘O** / **⇧⌘C** | Read / copy the text of the selection |
 | **⌘Z** / **⇧⌘Z** | Undo / redo |
 | **Esc** | One step back: end typing, let go of the selected drawing, put the tool down; then cancel the capture |
@@ -111,7 +113,7 @@ Diagnostics go to `~/Library/Logs/sniplite.log` (hotkeys, permissions, recogniti
 
 ## Not yet
 
-Long screenshots and the command line of the Windows version; a selection across two displays (each display is captured on its own).
+The command line of the Windows version; a selection across two displays (each display is captured on its own).
 
 ## Code
 
@@ -125,6 +127,7 @@ Long screenshots and the command line of the Windows version; a selection across
 | `Overlay.swift` | the capture overlay: choosing, editing, magnifier, rendering the result |
 | `Annotation.swift`, `Toolbar.swift` | the drawing tools and the toolbar |
 | `Pin.swift` | pins |
+| `ScrollCapture.swift`, `Stitcher.swift` | long screenshots: the stream of the area, its bar and strip; putting the frames together |
 | `OCR.swift` | text recognition (Vision, in a helper process) and the text panel |
 | `Permissions.swift` | the permissions page and the panel beside System Settings (drag to authorize; from macOS 27.3, for Accessibility, the switch-it-on steps) |
 | `Settings.swift` | settings and the shortcut recorder |
