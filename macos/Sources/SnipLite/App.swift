@@ -16,9 +16,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         status.menu = menu
 
         Log.write("start \(Bundle.main.infoDictionary?["CFBundleShortVersionString"] ?? "") screen recording \(Capture.hasPermission) accessibility \(AXIsProcessTrusted())")
-        // an entry left by an earlier build (another signature) shows as switched on but does not
-        // apply to this one: remove it, so the list never shows a sniplite that is not really allowed
-        for p in Permission.allCases where !p.granted { p.resetStaleEntry() }
+        // Nothing is reset or asked for here: a stale entry (left by an earlier build with another
+        // signature) is removed when the user clicks "Allow…" (PermissionGuide.start), and macOS's
+        // Accessibility prompt is never shown at start-up, after an install or an update, from the
+        // menu bar, or when a permission is found taken back; only on that click, on macOS 27.3+.
         HotKeyCenter.shared.handler = { a in AppDelegate.run(a) }
         HotKeyCenter.shared.registerAll()
         TopRowKeys.shared.update(prompt: false)

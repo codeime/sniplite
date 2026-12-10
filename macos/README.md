@@ -52,9 +52,11 @@ On first start the **Permissions** page lists what sniplite needs:
 | Permission | Why |
 | --- | --- |
 | **Screen Recording** | to capture the screen |
-| **Accessibility** (called "Device Control and Data Access" on macOS 27) | the F1–F12 shortcuts, and finding the parts of windows |
+| **Accessibility** ("Device Control and Data Access" on macOS 27.0–27.2, "System & App Protection Override" from 27.3) | the F1–F12 shortcuts, and finding the parts of windows |
 
-Click **Allow…** on each: System Settings opens at the right page with sniplite in a panel beside it; drag sniplite into the list and turn it on. System Settings then closes and the page comes back for the next one. The page stays until everything is allowed; sniplite restarts once after Screen Recording, which macOS needs. The page is also in the menu (Permissions…) and in Settings.
+Click **Allow…** on each: System Settings opens at the right page with sniplite in a panel beside it; drag sniplite into the list and turn it on. From macOS 27.3 the Accessibility list takes no dragged app: clicking **Allow…** first shows macOS's own prompt, which puts sniplite in the list; find it there (or add it with +), turn it on and confirm the system's prompt. System Settings then closes and the page comes back for the next one. The page stays until everything is allowed; sniplite restarts once after Screen Recording, which macOS needs. The page is also in the menu (Permissions…) and in Settings.
+
+macOS's own Accessibility prompt (`AXIsProcessTrustedWithOptions` with `kAXTrustedCheckOptionPrompt`) is shown in one case only: the user clicks **Allow…** for Accessibility on macOS 27.3 or later. Never at start-up, after an install or update, from the menu bar, or when sniplite finds the permission taken back. Old entries are reset (`tccutil reset`) on that click too, never at start-up.
 
 ## Shortcuts
 
@@ -124,7 +126,7 @@ Long screenshots and the command line of the Windows version; a selection across
 | `Annotation.swift`, `Toolbar.swift` | the drawing tools and the toolbar |
 | `Pin.swift` | pins |
 | `OCR.swift` | text recognition (Vision, in a helper process) and the text panel |
-| `Permissions.swift` | the permissions page and the drag-to-authorize panel |
+| `Permissions.swift` | the permissions page and the panel beside System Settings (drag to authorize; from macOS 27.3, for Accessibility, the switch-it-on steps) |
 | `Settings.swift` | settings and the shortcut recorder |
 | `Updater.swift` | checking GitHub for a new version and installing it |
 | `L10n.swift`, `Notice.swift`, `Util.swift` | texts; notices; clipboard, saving, log |

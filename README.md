@@ -76,11 +76,11 @@ It is not notarized by Apple. Run the `xattr` command under [Download](#download
 
 **Why does F1 change the brightness instead?**
 
-The F1–F12 shortcuts need the Accessibility permission (called "Device Control and Data Access" on macOS 27). Allow it from the menu bar icon, under Permissions….
+The F1–F12 shortcuts need the Accessibility permission ("Device Control and Data Access" on macOS 27.0–27.2, "System & App Protection Override" from 27.3). Allow it from the menu bar icon, under Permissions….
 
 **Do I have to allow the permissions again after an update?**
 
-Usually yes: sniplite is signed ad hoc, so macOS sees each version as a new app. sniplite clears the old entries itself and shows its permissions page; drag it into the list again.
+Usually yes: sniplite is signed ad hoc, so macOS sees each version as a new app. sniplite shows its permissions page; click Allow… (which clears the old entry) and drag it into the list again, or from macOS 27.3 find it in the list and turn it on.
 
 **How do I read the text in a capture?**
 

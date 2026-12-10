@@ -26,6 +26,7 @@ final class TopRowKeys {
         guard Prefs.shared.topRowKeys else { stop(); return }
         if tap != nil { return }
         if !AXIsProcessTrusted() {
+            // sniplite's own page, never macOS's prompt (see Permission.promptForAccessibility)
             if prompt { PermissionsWindow.show() }
             // the permission is granted in System Settings while sniplite runs: start as soon as it is
             if retry == nil {

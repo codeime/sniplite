@@ -1,7 +1,8 @@
 import AppKit
 import ScreenCaptureKit
 
-/// The permissions sniplite asks for, granted by dragging sniplite into the list in System Settings.
+/// The permissions sniplite asks for, granted by dragging sniplite into the list in System Settings
+/// (for Accessibility from macOS 27.3: macOS's own prompt, then switching sniplite on in the list).
 /// The approach (a floating panel under the System Settings window holding the app to drag) follows
 /// PermissionFlow by jaywcjlove (MIT, https://github.com/jaywcjlove/PermissionFlow), rewritten in
 /// AppKit so the app builds with the Command Line Tools alone.
@@ -22,10 +23,45 @@ enum Permission: CaseIterable {
         switch self {
         case .screenRecording: return L.t("screenRecording")
         case .accessibility:
-            // macOS 27 renamed the page; its address stays the same
-            let new = ProcessInfo.processInfo.operatingSystemVersion.majorVersion >= 27
-            return L.t(new ? "deviceControl" : "accessibility")
+            let v = ProcessInfo.processInfo.operatingSystemVersion
+            return L.t(Self.accessibilityNameKey(major: v.majorVersion, minor: v.minorVersion))
         }
+    }
+
+    /// Whether System Settings takes sniplite dragged into the Accessibility list. From macOS 27.3
+    /// that list (renamed System & App Protection Override) refuses dropped apps: sniplite then asks
+    /// macOS to put itself in the list (`promptForAccessibility`) and the user switches it on.
+    /// Every page that talks about the Accessibility permission goes by this.
+    static func supportsDrag(major: Int, minor: Int) -> Bool { major < 27 || (major == 27 && minor < 3) }
+
+    /// The name of the Accessibility page: Accessibility before macOS 27, Device Control and Data
+    /// Access in 27.0–27.2, System & App Protection Override from 27.3. Its address stays the same.
+    static func accessibilityNameKey(major: Int, minor: Int) -> String {
+        if major < 27 { return "accessibility" }
+        return supportsDrag(major: major, minor: minor) ? "deviceControl" : "appProtection"
+    }
+
+    /// On this Mac: whether the guide for this permission drags sniplite into the list.
+    /// Screen Recording keeps its drag; only the Accessibility list changed in 27.3.
+    var usesDrag: Bool {
+        guard self == .accessibility else { return true }
+        let v = ProcessInfo.processInfo.operatingSystemVersion
+        return Self.supportsDrag(major: v.majorVersion, minor: v.minorVersion)
+    }
+
+    /// The footer of the permissions page, and its icon: how the lists are filled on this Mac.
+    static func footerKey(drag: Bool) -> String { drag ? "permDrag" : "permPrompt" }
+
+    /// Asks macOS to show its own Accessibility prompt, which also puts sniplite in the list.
+    ///
+    /// Only ever called when the user clicks an "Allow…" button (or "Ask again" on the guide) for
+    /// Accessibility, and only on macOS 27.3 or later. Never at start-up, after an install or an
+    /// update, from the menu bar, or when sniplite notices the permission was taken back: there,
+    /// sniplite shows its own permissions page and waits for the user.
+    static func promptForAccessibility() {
+        let key = kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String
+        let trusted = AXIsProcessTrustedWithOptions([key: true] as CFDictionary)
+        Log.write("accessibility prompt, trusted \(trusted)")
     }
 
     var purpose: String { L.t(self == .screenRecording ? "whyScreen" : "whyAX") }
@@ -64,10 +100,17 @@ enum Permission: CaseIterable {
     /// Removes sniplite's own entry for this permission. After a rebuild with another signature
     /// the old entry stays in the list, switched on, yet no longer applies to this sniplite, and
     /// a new one cannot be added beside it; without it the user just drags sniplite in again.
+    /// Run when the user starts the guide, never at start-up (a permission can read as off for a
+    /// moment there, and resetting it would throw a good entry away), and only with sniplite's own
+    /// id from a real app bundle (a bare `swift run` binary has none, or another one).
     func resetStaleEntry() {
-        guard let id = Bundle.main.bundleIdentifier else { return }
+        guard let id = Bundle.main.bundleIdentifier, id == Self.bundleID,
+              Bundle.main.bundleURL.pathExtension == "app" else { return }
         resetEntry(for: id)
     }
+
+    /// sniplite's app id (build.sh writes it into Info.plist).
+    static let bundleID = "io.github.codeime.sniplite"
 
     /// Removes this permission's entry for an app id (this one, or the id sniplite had before).
     func resetEntry(for id: String) {
@@ -320,7 +363,6 @@ final class PermissionsWindow: NSWindowController, NSWindowDelegate {
         }
 
         // footer: how the drag works, and the button that closes
-        footerIcon.image = NSImage(systemSymbolName: "hand.draw", accessibilityDescription: nil)
         footerIcon.contentTintColor = .secondaryLabelColor
         footer.font = .systemFont(ofSize: 11.5)
         footer.textColor = .secondaryLabelColor
@@ -396,9 +438,12 @@ final class PermissionsWindow: NSWindowController, NSWindowDelegate {
                 }
             }
         } else {
-            footerIcon.image = NSImage(systemSymbolName: "hand.draw", accessibilityDescription: nil)
+            // the way of the next permission to allow: on macOS 27.3 Screen Recording is still
+            // dragged in, Accessibility is switched on in the list
+            let drag = firstMissing?.usesDrag ?? true
+            footerIcon.image = NSImage(systemSymbolName: drag ? "hand.draw" : "switch.2", accessibilityDescription: nil)
             footerIcon.contentTintColor = .secondaryLabelColor
-            footer.stringValue = L.t("permDrag")
+            footer.stringValue = L.t(Permission.footerKey(drag: drag))
         }
         fitToContent()
     }
@@ -461,11 +506,12 @@ final class PermissionsWindow: NSWindowController, NSWindowDelegate {
     }
 }
 
-// MARK: - the drag panel beside System Settings
+// MARK: - the panel beside System Settings
 
-/// Opens a privacy page of System Settings and keeps a small panel under its window holding
-/// sniplite's icon to drag into the list. When the permission is granted, the panel and
-/// System Settings close.
+/// Opens a privacy page of System Settings and keeps a small panel under its window: sniplite's
+/// icon to drag into the list, or (Accessibility from macOS 27.3) the steps to switch it on. When
+/// the permission is granted, the panel and System Settings close and sniplite comes back to the
+/// front; while System Settings is on another desktop, the panel hides.
 final class PermissionGuide {
     private static var current: PermissionGuide?
 
@@ -493,9 +539,15 @@ final class PermissionGuide {
 
     /// `from`: where the panel sets out (the button that was clicked, in screen coordinates);
     /// without it, the middle of the screen.
+    /// Called only from the user's click on "Allow…". On macOS 27.3+ for Accessibility, where the
+    /// list takes no dragged app, macOS's own prompt comes first (it puts sniplite in the list),
+    /// then System Settings opens at the page.
     static func start(_ p: Permission, from: CGPoint? = nil, onGranted: @escaping () -> Void) {
         stop(closeSettings: false)
-        if !p.granted { p.resetStaleEntry() }
+        if !p.granted {
+            p.resetStaleEntry()
+            if !p.usesDrag { Permission.promptForAccessibility() }
+        }
         let g = PermissionGuide(p, from: from, onGranted: onGranted)
         current = g
         // an open System Settings does not always follow the link to another page: quit it first
@@ -776,14 +828,17 @@ final class PermissionGuide {
     }
 }
 
-/// The drag panel: a title, three numbered steps, and sniplite as a row like the ones in the list
-/// of System Settings, glowing, with a hand that keeps dragging it toward the list.
+/// The panel beside System Settings: a title, three numbered steps, and sniplite as a row like the
+/// ones in the list, glowing. Where the list takes a dragged app, a hand keeps dragging the row
+/// toward it; where it does not (Accessibility from macOS 27.3), the row holds sniplite's name and a
+/// button that asks macOS for its prompt again, and the steps say to find sniplite and switch it on.
 private final class DragPanelView: NSVisualEffectView {
     enum Direction { case up, left, right }
+    private let drag: Bool
     private let step2 = NSTextField(labelWithString: "")
     private let arrow = NSImageView()
     private let hand = NSImageView()
-    private let row = AppDragRow()
+    private let row: NSView
     var direction: Direction = .up { didSet { if direction != oldValue { applyDirection() } } }
 
     private func label(_ s: String, size: CGFloat, weight: NSFont.Weight = .regular, color: NSColor = .labelColor) -> NSTextField {
@@ -838,6 +893,7 @@ private final class DragPanelView: NSVisualEffectView {
             }
         }()
         arrow.image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)
+        guard drag else { return }
         step2.stringValue = L.t(key)
         animateHand()
     }
@@ -872,6 +928,8 @@ private final class DragPanelView: NSVisualEffectView {
     }
 
     init(permission p: Permission) {
+        drag = p.usesDrag
+        row = drag ? AppDragRow() : AppPromptRow()
         let size = PermissionGuide.size
         super.init(frame: NSRect(origin: .zero, size: size))
         material = .popover
@@ -894,7 +952,7 @@ private final class DragPanelView: NSVisualEffectView {
         badge.wantsLayer = true
         badge.layer?.backgroundColor = NSColor.controlAccentColor.cgColor
         badge.layer?.cornerRadius = 8
-        let badgeIcon = NSImageView(image: NSImage(systemSymbolName: "hand.draw.fill", accessibilityDescription: nil)!)
+        let badgeIcon = NSImageView(image: NSImage(systemSymbolName: drag ? "hand.draw.fill" : "switch.2", accessibilityDescription: nil)!)
         badgeIcon.symbolConfiguration = .init(pointSize: 14, weight: .semibold)
         badgeIcon.contentTintColor = .white
         badgeIcon.translatesAutoresizingMaskIntoConstraints = false
@@ -905,7 +963,7 @@ private final class DragPanelView: NSVisualEffectView {
             badgeIcon.centerXAnchor.constraint(equalTo: badge.centerXAnchor),
             badgeIcon.centerYAnchor.constraint(equalTo: badge.centerYAnchor),
         ])
-        let title = label(L.t("dragBig"), size: 14, weight: .semibold)
+        let title = label(L.t(drag ? "dragBig" : "promptBig"), size: 14, weight: .semibold)
         title.lineBreakMode = .byTruncatingTail
         title.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         arrow.symbolConfiguration = .init(pointSize: 13, weight: .bold)
@@ -915,9 +973,10 @@ private final class DragPanelView: NSVisualEffectView {
         head.alignment = .centerY
 
         // the steps
-        let steps = NSStackView(views: [step(1, label(L.t("step1"), size: 11.5)), chevron(),
+        if !drag { step2.stringValue = L.t("promptStep2") }
+        let steps = NSStackView(views: [step(1, label(L.t(drag ? "step1" : "promptStep1"), size: 11.5)), chevron(),
                                         step(2, step2), chevron(),
-                                        step(3, label(L.t("step3"), size: 11.5))])
+                                        step(3, label(L.t(drag ? "step3" : "promptStep3"), size: 11.5))])
         steps.spacing = 7
         steps.alignment = .centerY
         steps.setHuggingPriority(.required, for: .horizontal)
@@ -956,6 +1015,7 @@ private final class DragPanelView: NSVisualEffectView {
         hand.layer?.shadowRadius = 2
         hand.layer?.shadowOffset = CGSize(width: 0, height: -1)
         hand.translatesAutoresizingMaskIntoConstraints = false
+        hand.isHidden = !drag
         addSubview(hand)
         NSLayoutConstraint.activate([
             hand.leadingAnchor.constraint(equalTo: row.leadingAnchor, constant: 118),
@@ -1056,6 +1116,60 @@ final class AppDragRow: NSView, NSDraggingSource {
     func draggingSession(_ session: NSDraggingSession, endedAt screenPoint: NSPoint, operation: NSDragOperation) {
         dragging = false
         window?.invalidateCursorRects(for: self)
+    }
+}
+
+/// sniplite as a list row (icon, name) with a button that asks macOS for its Accessibility prompt
+/// again, for the lists that take no dragged app (macOS 27.3 and later).
+final class AppPromptRow: NSView {
+    init() {
+        super.init(frame: .zero)
+        translatesAutoresizingMaskIntoConstraints = false
+        wantsLayer = true
+        let icon = NSImageView(image: NSWorkspace.shared.icon(forFile: Bundle.main.bundlePath))
+        icon.imageScaling = .scaleProportionallyUpOrDown
+        icon.widthAnchor.constraint(equalToConstant: 28).isActive = true
+        icon.heightAnchor.constraint(equalToConstant: 28).isActive = true
+        let name = NSTextField(labelWithString: "sniplite")
+        name.font = .systemFont(ofSize: 13, weight: .medium)
+        let again = NSButton(title: L.t("promptAgain"), target: self, action: #selector(askAgain))
+        again.bezelStyle = .push
+        again.controlSize = .small
+        let spacer = NSView()
+        spacer.setContentHuggingPriority(.init(1), for: .horizontal)
+        let st = NSStackView(views: [icon, name, spacer, again])
+        st.spacing = 8
+        st.alignment = .centerY
+        st.edgeInsets = NSEdgeInsets(top: 0, left: 10, bottom: 0, right: 10)
+        st.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(st)
+        NSLayoutConstraint.activate([
+            st.leadingAnchor.constraint(equalTo: leadingAnchor), st.trailingAnchor.constraint(equalTo: trailingAnchor),
+            st.topAnchor.constraint(equalTo: topAnchor), st.bottomAnchor.constraint(equalTo: bottomAnchor),
+        ])
+    }
+    required init?(coder: NSCoder) { fatalError() }
+
+    override var isFlipped: Bool { true }
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+
+    /// The user's click: the one other time sniplite asks for macOS's prompt. macOS shows it only
+    /// for an app not in the list yet, and the first prompt has put sniplite there: its entry is
+    /// removed first (the guide is up only while the permission is not granted).
+    @objc private func askAgain() {
+        guard !Permission.accessibility.granted else { return }
+        Permission.accessibility.resetStaleEntry()
+        Permission.promptForAccessibility()
+    }
+
+    override func draw(_ dirtyRect: NSRect) {
+        let dark = effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+        let path = NSBezierPath(roundedRect: bounds.insetBy(dx: 0.5, dy: 0.5), xRadius: 9, yRadius: 9)
+        (dark ? NSColor.white.withAlphaComponent(0.08) : NSColor.white.withAlphaComponent(0.92)).setFill()
+        path.fill()
+        NSColor.controlAccentColor.withAlphaComponent(0.75).setStroke()
+        path.lineWidth = 1.5
+        path.stroke()
     }
 }
 
