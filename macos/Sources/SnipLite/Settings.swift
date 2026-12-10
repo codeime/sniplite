@@ -82,12 +82,12 @@ final class Prefs {
         get { d.object(forKey: "quickEnabled") as? Bool ?? false }
         set { d.set(newValue, forKey: "quickEnabled") }
     }
-    /// After a quick capture the menu bar icon flashes; this adds a banner with the path.
-    var quickNotice: Bool {
-        get { d.object(forKey: "quickNotice") as? Bool ?? false }
-        set { d.set(newValue, forKey: "quickNotice") }
-    }
-    /// Where that banner shows: "topRight", "bottomRight", "topCenter" or "center".
+    /// Which notices show. All but the quick capture's, until turned off: after one the menu bar
+    /// icon flashes anyway. (Its switch is older than the others: kept under its own name.)
+    private func key(_ k: Notice.Kind) -> String { k == .quick ? "quickNotice" : "notice.\(k.rawValue)" }
+    func shows(_ k: Notice.Kind) -> Bool { d.object(forKey: key(k)) as? Bool ?? (k != .quick) }
+    func setShows(_ k: Notice.Kind, _ on: Bool) { d.set(on, forKey: key(k)) }
+    /// Where they show: "topRight", "bottomRight", "topCenter" or "center".
     var noticePosition: String {
         get { d.string(forKey: "noticePosition") ?? "topRight" }
         set { d.set(newValue, forKey: "noticePosition") }
@@ -422,7 +422,7 @@ final class SettingsWindow: NSWindowController, NSWindowDelegate {
     static var shared: SettingsWindow?
 
     /// `tab`: the page to open on.
-    static let captureTab = 2, updatesTab = 4, aboutTab = 5
+    static let captureTab = 2, updatesTab = 5, aboutTab = 6
     static func show(tab: Int? = nil) {
         if shared == nil { shared = SettingsWindow() }
         if let tab { shared?.tabsController?.selectedTabViewItemIndex = tab }
@@ -571,7 +571,7 @@ final class SettingsWindow: NSWindowController, NSWindowDelegate {
     private var keyRows: [HotAction: NSStackView] = [:]
     private var keyLinks: [HotAction: LinkButton] = [:]
     private weak var tabsController: NSTabViewController?
-    private var folderRow, noticeRow: NSView?
+    private var folderRow: NSView?
     private var ocrRow, quickRow: NSStackView?
 
     /// What the shortcuts are now (they can be changed, or cleared).
@@ -646,13 +646,6 @@ final class SettingsWindow: NSWindowController, NSWindowDelegate {
                 glassRow(),
                 glassPreviewRow(),
             ]),
-            section(L.t("secNotice"), [
-                // one place for every notice: quick capture, copying, text recognition
-                row(("macwindow", .systemRed), L.t("noticePosition"), L.t("noticePositionDetail"),
-                    popup([("topRight", L.t("posTopRight")), ("bottomRight", L.t("posBottomRight")),
-                           ("topCenter", L.t("posTopCenter")), ("center", L.t("posCenter"))],
-                          Prefs.shared.noticePosition, #selector(pickNoticePlace(_:)))),
-            ]),
             section(L.t("secApp"), [
                 row(("power", .systemPink), L.t("launchAtLogin"), nil, toggle(SMAppService.mainApp.status == .enabled, #selector(toggleLogin(_:)))),
                 row(("globe", .systemBlue), L.t("language"), nil,
@@ -673,9 +666,7 @@ final class SettingsWindow: NSWindowController, NSWindowDelegate {
         folderButton.lineBreakMode = .byTruncatingMiddle
         folderButton.widthAnchor.constraint(lessThanOrEqualToConstant: 190).isActive = true
         let fr = row(("folder.fill", .systemCyan), L.t("quickFolder"), nil, folderButton)
-        let nr = row(("bell.badge.fill", .systemRed), L.t("quickNotice"), L.t("quickNoticeDetail"),
-                     toggle(Prefs.shared.quickNotice, #selector(toggleQuickNotice(_:))))
-        (folderRow, noticeRow) = (fr, nr)
+        folderRow = fr
         ocrRow = row(("text.viewfinder", .systemGreen), L.t("ocrTitle2"), Self.ocrDetail, toggle(Prefs.shared.ocrEnabled, #selector(toggleOCR(_:))))
         quickRow = row(("camera.fill", .systemIndigo), L.t("quickEnable"), Self.quickDetail, toggle(Prefs.shared.quickEnabled, #selector(toggleQuick(_:))))
         let capture = stack([
@@ -687,10 +678,31 @@ final class SettingsWindow: NSWindowController, NSWindowDelegate {
             section(L.t("quickTab"), [
                 quickRow!,
                 fr,
-                nr,
             ]),
             section(L.t("secPins"), [
                 row(("pin.fill", .systemOrange), L.t("pinTop"), nil, toggle(Prefs.shared.pinOnTop, #selector(togglePinTop(_:)))),
+            ]),
+        ])
+
+        // notices: which ones show, and one place for all of them
+        let noticeRows: [NSView] = Notice.Kind.allCases.map { k in
+            let s = toggle(Prefs.shared.shows(k), #selector(toggleNotice(_:)))
+            s.identifier = NSUserInterfaceItemIdentifier(k.rawValue)
+            switch k {
+            case .image: return row(("photo.fill", .systemBlue), L.t("noticeImage"), nil, s)
+            case .text: return row(("list.clipboard.fill", .systemMint), L.t("noticeText"), nil, s)
+            case .color: return row(("eyedropper", .systemOrange), L.t("noticeColor"), nil, s)
+            case .ocr: return row(("text.viewfinder", .systemGreen), L.t("ocrTitle2"), L.t("noticeOcrDetail"), s)
+            case .quick: return row(("camera.fill", .systemIndigo), L.t("quickTab"), L.t("quickNoticeDetail"), s)
+            }
+        }
+        let notices = stack([
+            section(L.t("noticeWhen"), noticeRows),
+            section(nil, [
+                row(("macwindow", .systemRed), L.t("noticePosition"), L.t("noticePositionDetail"),
+                    popup([("topRight", L.t("posTopRight")), ("bottomRight", L.t("posBottomRight")),
+                           ("topCenter", L.t("posTopCenter")), ("center", L.t("posCenter"))],
+                          Prefs.shared.noticePosition, #selector(pickNoticePlace(_:)))),
             ]),
         ])
 
@@ -713,6 +725,7 @@ final class SettingsWindow: NSWindowController, NSWindowDelegate {
         let pageList: [(String, String, NSView)] = [("keyboard", L.t("hotkeys"), shortcuts),
                                                   ("gearshape", L.t("general"), general),
                                                   ("camera.viewfinder", L.t("secCapture"), capture),
+                                                  ("bell", L.t("secNotice"), notices),
                                                   ("lock.shield", L.t("permissions"), perms),
                                                   ("arrow.down.circle", L.t("secUpdate"), updatesView),
                                                   ("info.circle", L.t("aboutTab"), about)]
@@ -938,7 +951,6 @@ final class SettingsWindow: NSWindowController, NSWindowDelegate {
         }
         refit()
         setActive(folderRow, q)
-        setActive(noticeRow, q)
     }
 
     private func refreshPermissions() {
@@ -1024,11 +1036,14 @@ final class SettingsWindow: NSWindowController, NSWindowDelegate {
         quickChanged()
     }
 
-    @objc private func toggleQuickNotice(_ b: NSSwitch) { Prefs.shared.quickNotice = b.state == .on; quickChanged() }
+    @objc private func toggleNotice(_ b: NSSwitch) {
+        guard let k = b.identifier.flatMap({ Notice.Kind(rawValue: $0.rawValue) }) else { return }
+        Prefs.shared.setShows(k, b.state == .on)
+    }
 
     @objc private func pickNoticePlace(_ p: NSPopUpButton) {
         Prefs.shared.noticePosition = p.selectedItem?.representedObject as? String ?? "topRight"
-        Notice.show(.symbol("checkmark.circle.fill", .systemGreen), L.t("noticePosition"), p.titleOfSelectedItem, on: window?.screen)   // there it is
+        Notice.show(nil, .symbol("checkmark.circle.fill", .systemGreen), L.t("noticePosition"), p.titleOfSelectedItem, on: window?.screen)   // there it is
     }
 
     // MARK: the toolbar's transparency

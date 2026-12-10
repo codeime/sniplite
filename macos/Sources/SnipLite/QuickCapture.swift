@@ -15,10 +15,9 @@ enum QuickCapture {
                 let url = try save(shot)
                 Log.write("quick capture: \(url.path)")
                 AppDelegate.snip()                        // the menu bar icon says it every time
-                if Prefs.shared.quickNotice {             // and the banner, with where it went, if wanted
-                    Notice.show(.picture(shot.image), L.t("quickSaved"), place(of: url), on: screen, tip: L.t("showInFinder")) {
-                        NSWorkspace.shared.activateFileViewerSelecting([url])
-                    }
+                // and the banner, with where it went, if wanted
+                Notice.show(.quick, .picture(shot.image), L.t("quickSaved"), place(of: url), on: screen, tip: L.t("showInFinder")) {
+                    NSWorkspace.shared.activateFileViewerSelecting([url])
                 }
             } catch CaptureError.noPermission {
                 AppDelegate.askForPermission()

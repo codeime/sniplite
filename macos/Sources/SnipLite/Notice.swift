@@ -11,20 +11,30 @@ enum Notice {
         case spinner                         // something is going on
     }
 
-    private static var panel: NSPanel?
+    /// What a notice tells, each with its own switch in Settings.
+    enum Kind: String, CaseIterable {
+        case image, text, color              // copied
+        case ocr                             // text recognition: reading, no text, failed
+        case quick                           // a quick capture was saved
+    }
+
+    private(set) static var panel: NSPanel?
     private static var busyID = 0
 
     /// A banner that goes by itself. With `action` a click runs it (and the banner waits while the
-    /// mouse is on it); without, the mouse goes through to what is under it.
-    static func show(_ lead: Lead, _ title: String, _ detail: String? = nil, on screen: NSScreen? = nil,
+    /// mouse is on it); without, the mouse goes through to what is under it. Nothing shows where
+    /// its `kind` is off in Settings; without a kind it always does.
+    static func show(_ kind: Kind?, _ lead: Lead, _ title: String, _ detail: String? = nil, on screen: NSScreen? = nil,
                      tip: String? = nil, action: (() -> Void)? = nil) {
+        if let kind, !Prefs.shared.shows(kind) { return }
         let p = present(View(lead, title, detail, tip: tip, action: action), on: screen)
         fade(p, after: action == nil ? 2.2 : 4)
     }
 
     /// Something going on, shown until `done` or the next notice: a spinner, and after a while
-    /// `slow`, why it takes longer. Returns what to pass to `done`.
-    static func busy(_ title: String, slow: String, on screen: NSScreen?) -> Int {
+    /// `slow`, why it takes longer. Returns what to pass to `done` (nil: its `kind` is off).
+    static func busy(_ kind: Kind, _ title: String, slow: String, on screen: NSScreen?) -> Int? {
+        guard Prefs.shared.shows(kind) else { return nil }
         busyID += 1
         let id = busyID
         let p = present(View(.spinner, title, nil, tip: nil, action: nil), on: screen)
@@ -40,7 +50,7 @@ enum Notice {
     private static weak var busyPanel: NSPanel?
 
     /// What `id` showed is over (nothing, if another notice has taken its place).
-    static func done(_ id: Int) {
+    static func done(_ id: Int?) {
         guard id == busyID, let p = busyPanel else { return }
         busyPanel = nil
         if panel === p { fade(p, after: 0) }
@@ -332,7 +342,7 @@ enum Notice {
 extension Notice {
     /// An image is on the clipboard.
     static func copied(_ img: CGImage) {
-        show(.picture(img), L.t("imageCopied"), "\(img.width) × \(img.height)")
+        show(.image, .picture(img), L.t("imageCopied"), "\(img.width) × \(img.height)")
     }
 
     /// Text is on the clipboard, with how it begins.
@@ -340,6 +350,6 @@ extension Notice {
         let first = text.split(whereSeparator: \.isNewline).lazy
             .map { $0.trimmingCharacters(in: .whitespaces) }.first { !$0.isEmpty } ?? ""
         let short = first.count > 60 ? String(first.prefix(60)) + "…" : first
-        show(.symbol("checkmark.circle.fill", .systemGreen), title, short.isEmpty ? nil : short.replacingOccurrences(of: "\t", with: "  "), on: screen)
+        show(.text, .symbol("checkmark.circle.fill", .systemGreen), title, short.isEmpty ? nil : short.replacingOccurrences(of: "\t", with: "  "), on: screen)
     }
 }

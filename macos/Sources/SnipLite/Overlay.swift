@@ -71,7 +71,7 @@ final class CaptureSession {
                 try png.write(to: url)
                 Log.write("capture screen saved: \(url.lastPathComponent)")
                 // no click: Finder would open behind the capture screen
-                Notice.show(.picture(shot.image), L.t("quickSaved"), QuickCapture.place(of: url), on: s)
+                Notice.show(nil, .picture(shot.image), L.t("quickSaved"), QuickCapture.place(of: url), on: s)
             } catch {
                 Log.write("capture screen not saved: \(error)")
                 NSSound.beep()
@@ -939,7 +939,7 @@ final class OverlayView: NSView, NSTextViewDelegate {
             if let c = pixelColor(at: mouse) {
                 NSPasteboard.general.clearContents()
                 NSPasteboard.general.setString(c.hexString, forType: .string)
-                Notice.show(.color(c), L.t("colorCopied"), c.hexString, on: shot.screen)
+                Notice.show(.color, .color(c), L.t("colorCopied"), c.hexString, on: shot.screen)
             }
         default: break
         }

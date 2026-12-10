@@ -110,19 +110,21 @@ enum OCR {
     /// Recognizes in a child process: Vision keeps its models (over 100 MB) for the life of the
     /// process that used them, so they go away with the helper instead of staying in sniplite.
     /// A notice says it is reading, until done; no text, or a failure, is said here too, and
-    /// `done` (on the main thread) is only called with text.
+    /// `done` (on the main thread) is only called with text. With those notices off in Settings,
+    /// no text or a failure is a beep.
     static func recognize(_ img: CGImage, on screen: NSScreen?, done: @escaping (OCRText) -> Void) {
-        let notice = Notice.busy(L.t("reading"), slow: L.t("readingSlow"), on: screen)
+        let notice = Notice.busy(.ocr, L.t("reading"), slow: L.t("readingSlow"), on: screen)
         DispatchQueue.global(qos: .userInteractive).async {
             let t = Date()
             let items = runHelper(img)
             let text = items.map(layout)
             Log.write(String(format: "OCR %.2fs%@", Date().timeIntervalSince(t), items == nil ? " failed" : ""))
             DispatchQueue.main.async {
-                guard let text else { Notice.show(.symbol("exclamationmark.triangle.fill", .systemOrange), L.t("ocrFailed"), on: screen); return }
-                guard !text.plain.isEmpty else { Notice.show(.symbol("text.magnifyingglass", .secondaryLabelColor), L.t("noText"), on: screen); return }
-                Notice.done(notice)
-                done(text)
+                Notice.done(notice)                  // first: the notices may have been turned off meanwhile
+                if let text, !text.plain.isEmpty { done(text); return }
+                if !Prefs.shared.shows(.ocr) { NSSound.beep() }
+                if text == nil { Notice.show(.ocr, .symbol("exclamationmark.triangle.fill", .systemOrange), L.t("ocrFailed"), on: screen) }
+                else { Notice.show(.ocr, .symbol("text.magnifyingglass", .secondaryLabelColor), L.t("noText"), on: screen) }
             }
         }
     }
