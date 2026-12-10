@@ -102,7 +102,7 @@ cd macos
 ./test.sh           # 单元测试（Swift Testing）
 ```
 
-**图标。** `Resources/AppIcon.icns` 由 `./make-icon.sh` 从 `Resources/AppIcon.png` 生成（需要装有 Pillow 的 Python）：每个尺寸只存一份压缩过的 PNG，体积约为 `iconutil` 生成的一半。修改图标后重新运行一次即可。
+**图标。** `Resources/AppIcon.icns` 由 `./make-icon.sh` 从 `Resources/AppIcon.png` 生成（需要装有 Pillow 的 Python）：大尺寸各只存一份压缩过的 PNG，16 和 32 px 的 1x 图用 ARGB（某些系统会把这里的 PNG 画成花屏），体积约为 `iconutil` 生成的一半。修改图标后重新运行一次即可。
 
 **签名。** 默认是临时签名，macOS 会把每次编译的结果当成一个新应用：每次重新编译后都要重新授权（sniplite 会自动清掉失效的旧授权项，列表里不会出现"看着开着、其实不生效"的条目）。想在重新编译后保留权限，需要用固定的身份签名：
 

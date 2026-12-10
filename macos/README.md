@@ -102,7 +102,7 @@ cd macos
 ./test.sh           # unit tests (Swift Testing)
 ```
 
-**Icon.** `Resources/AppIcon.icns` is made from `Resources/AppIcon.png` by `./make-icon.sh` (needs Python with Pillow): each size is stored once, as a compressed PNG, which keeps it about half the size of what `iconutil` writes. Run it again after changing the icon.
+**Icon.** `Resources/AppIcon.icns` is made from `Resources/AppIcon.png` by `./make-icon.sh` (needs Python with Pillow): large sizes are stored once each, as compressed PNGs, and 16 and 32 px at 1x as ARGB (some macOS versions draw PNG there as noise), which keeps it about half the size of what `iconutil` writes. Run it again after changing the icon.
 
 **Signing.** By default the app is signed ad hoc. macOS then sees every build as a new app: its permissions must be granted again after each rebuild (sniplite removes the stale entries itself, so the list never shows one that no longer applies). To keep them across rebuilds, sign with a fixed identity:
 

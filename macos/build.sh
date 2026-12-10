@@ -29,7 +29,7 @@ lipo -create "${bins[@]}" -output "$APP/Contents/MacOS/sniplite"
 strip -x "$APP/Contents/MacOS/sniplite"
 
 # icon: Resources/AppIcon.icns, made from the 1024 master by make-icon.sh (every size macOS wants,
-# each PNG compressed losslessly: about half of what sips and iconutil give). The artwork fills
+# PNGs compressed losslessly: about half of what sips and iconutil give). The artwork fills
 # the standard icon shape, so macOS draws it with no plate or light edge around it. Without that
 # file it is made here, larger, with sips and iconutil.
 if [ -f Resources/AppIcon.icns ]; then
