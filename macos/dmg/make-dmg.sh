@@ -39,13 +39,16 @@ SetFile -a V "$TMP/stage/$BG"
 
 # a writable image, arranged by Finder
 hdiutil create -quiet -srcfolder "$TMP/stage" -volname "$VOL" -fs HFS+ -format UDRW -ov "$TMP/rw.dmg"
-[ -d "/Volumes/$VOL" ] && { echo "/Volumes/$VOL is in use: eject it first" >&2; exit 1; }
-DEV=$(hdiutil attach -readwrite -noverify -noautoopen "$TMP/rw.dmg" | awk '/^\/dev\//{print $1; exit}')
 MNT="/Volumes/$VOL"
-osascript - "$VOL" "$BG" <<'APPLESCRIPT'
-on run {vol, bg}
-  -- the content is 680 x 420 below a title bar of 32 points. Finder puts each item 27 points
-  -- lower than it is told (macOS 26 on): the positions here are the design's less 27
+attach() { DEV=$(hdiutil attach -readwrite -noverify -noautoopen "$TMP/rw.dmg" 2>/dev/null | awk '/^\/dev\//{print $1; exit}'); }
+detach() {   # Finder or Spotlight can hold the volume a moment longer
+  for i in 1 2 3 4 5; do hdiutil detach "$DEV" -quiet && break; [ $i = 5 ] && hdiutil detach "$DEV" -force -quiet; sleep 2; done
+  DEV=""
+}
+arrange() {   # <x y of sniplite.app> <x y of Applications> <x y of the background's folder>
+osascript - "$VOL" "$BG" "$@" <<'APPLESCRIPT'
+on run {vol, bg, p1, p2, p3, p4, p5, p6}
+  -- the content is 680 x 420 below a title bar of 32 points
   set {x, y} to {200, 120}
   tell application "Finder"
     tell disk vol
@@ -68,9 +71,9 @@ on run {vol, bg}
         set shows icon preview to false
       end tell
       set background picture of opts to file (bg & ":background.tiff")
-      set position of item "sniplite.app" to {180, 101}
-      set position of item "Applications" to {500, 101}
-      set position of item bg to {340, 128}
+      set position of item "sniplite.app" to {p1 as integer, p2 as integer}
+      set position of item "Applications" to {p3 as integer, p4 as integer}
+      set position of item bg to {p5 as integer, p6 as integer}
       close
       open
       delay 1
@@ -83,15 +86,46 @@ on run {vol, bg}
   end tell
 end run
 APPLESCRIPT
-# Finder writes .DS_Store a moment later
-for _ in $(seq 1 20); do [ -f "$MNT/.DS_Store" ] && break; sleep 0.5; done
-sleep 1
+  # Finder writes .DS_Store a moment later
+  for _ in $(seq 1 20); do [ -f "$MNT/.DS_Store" ] && break; sleep 0.5; done
+  sleep 1
+}
+placed() {   # where the items are, as Finder reads them from .DS_Store: x y x y x y
+  osascript - "$VOL" "$BG" <<'APPLESCRIPT'
+on run {vol, bg}
+  tell application "Finder" to tell disk vol
+    set {a, b, c} to {position of item "sniplite.app", position of item "Applications", position of item bg}
+  end tell
+  return (item 1 of a) & " " & (item 2 of a) & " " & (item 1 of b) & " " & (item 2 of b) & " " & (item 1 of c) & " " & (item 2 of c)
+end run
+APPLESCRIPT
+}
+
+# Where Finder puts an item is not always where it was told: some versions put it 27 points
+# lower in what they save, or higher. So the window is arranged, the image opened again (Finder reads
+# what it saved), and arranged again by what each item is off, until none is.
+WANT=(180 128 500 128 340 128)
+TOLD=("${WANT[@]}")
+[ -d "$MNT" ] && { echo "$MNT is in use: eject it first" >&2; exit 1; }
+for round in 1 2 3 4 5; do
+  attach
+  arrange "${TOLD[@]}"
+  detach
+  attach
+  read -r -a GOT <<< "$(placed | tr -d ',')"
+  off=0
+  for i in 0 1 2 3 4 5; do
+    d=$(( GOT[i] - WANT[i] ))
+    [ $d -ne 0 ] && { off=1; TOLD[i]=$(( TOLD[i] - d )); }
+  done
+  [ $off = 0 ] && break
+  detach
+  [ $round = 5 ] && { echo "Finder put the items at ${GOT[*]}, not ${WANT[*]}" >&2; exit 1; }
+done
 rm -rf "$MNT/.fseventsd"
 chmod -Rf go-w "$MNT" 2>/dev/null || true
 sync
-# Finder or Spotlight can hold the volume a moment longer
-for i in 1 2 3 4 5; do hdiutil detach "$DEV" -quiet && break; [ $i = 5 ] && hdiutil detach "$DEV" -force -quiet; sleep 2; done
-DEV=""
+detach
 
 # read-only and compressed
 rm -f "$OUT"
