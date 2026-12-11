@@ -38,7 +38,7 @@ Windows 版（`../src`）没有任何改动；这个文件夹是一个独立的�
 
 ## 安装
 
-从 [Releases](https://github.com/codeime/sniplite/releases/latest) 下载 `sniplite_<版本>_macos.zip`，解压后把 `sniplite.app` 移到"应用程序"。也可以自己编译（见下文），然后把 `build/sniplite.app` 复制到"应用程序"文件夹并打开。菜单栏会出现图标（四个角框加一道闪电），程序坞里没有图标。
+从 [Releases](https://github.com/codeime/sniplite/releases/latest) 下载 `sniplite_<版本>_macos.dmg`，打开后把 `sniplite.app` 拖到"应用程序"（也可以下载 `.zip`，解压后移过去）。也可以自己编译（见下文），然后把 `build/sniplite.app` 复制到"应用程序"文件夹并打开。菜单栏会出现图标（四个角框加一道闪电），程序坞里没有图标。
 
 sniplite 没有用 Apple 开发者证书签名，也没有公证，所以从网上下载的版本会被 macOS 拦下（提示"无法打开"或"已损坏"）。复制到"应用程序"文件夹后，运行一次下面的命令去掉隔离标记：
 
@@ -99,6 +99,7 @@ F1–F12 快捷键依赖辅助功能权限：sniplite 会接管绑定为快捷�
 cd macos
 ./build.sh          # 生成 build/sniplite.app（Apple 芯片 + Intel）
 ./build.sh --zip    # 同时生成 build/sniplite_<版本>_macos.zip
+dmg/make-dmg.sh build/sniplite.app build/sniplite.dmg   # 生成 DMG（由访达排好窗口）
 ./test.sh           # 单元测试（Swift Testing）
 ```
 

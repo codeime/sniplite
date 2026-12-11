@@ -23,7 +23,7 @@ esac
 
 macOS 14 or later, Apple Silicon and Intel.
 
-1. Download \`sniplite_${V}_macos.zip\`, unzip it and move \`sniplite.app\` to Applications.
+1. Download \`sniplite_${V}_macos.dmg\`, open it and drag \`sniplite.app\` to Applications (or download \`sniplite_${V}_macos.zip\`, unzip it and move \`sniplite.app\` there).
 2. It is not notarized, so remove the quarantine flag once:
    \`xattr -dr com.apple.quarantine "/Applications/sniplite.app"\`
 3. Open it and allow Screen Recording and Accessibility on its permissions page.
@@ -41,7 +41,7 @@ NOTES
 
 需要 macOS 14 或更高版本，支持 Apple 芯片和 Intel。
 
-1. 下载 \`sniplite_${V}_macos.zip\`，解压后把 \`sniplite.app\` 移到"应用程序"。
+1. 下载 \`sniplite_${V}_macos.dmg\`，打开后把 \`sniplite.app\` 拖到"应用程序"（也可以下载 \`sniplite_${V}_macos.zip\`，解压后移过去）。
 2. 没有经过苹果公证，运行一次下面的命令去掉隔离标记：
    \`xattr -dr com.apple.quarantine "/Applications/sniplite.app"\`
 3. 打开后在权限页允许屏幕录制和辅助功能。

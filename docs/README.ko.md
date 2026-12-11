@@ -36,7 +36,7 @@
 
 ## 다운로드
 
-[Releases](https://github.com/codeime/sniplite/releases/latest)에서 `sniplite_<버전>_macos.zip`을 내려받아 압축을 풀고 `sniplite.app`을 "응용 프로그램"으로 옮기세요. macOS 14 Sonoma 이상이 필요합니다.
+[Releases](https://github.com/codeime/sniplite/releases/latest)에서 `sniplite_<버전>_macos.dmg`를 내려받아 열고 `sniplite.app`을 "응용 프로그램"으로 끌어다 놓으세요(또는 `.zip`을 내려받아 압축을 풀고 옮겨도 됩니다). macOS 14 Sonoma 이상이 필요합니다.
 
 sniplite는 Apple 공증을 받지 않아 처음에는 macOS가 막습니다("열 수 없음" 또는 "손상됨"). "응용 프로그램"으로 옮긴 뒤 한 번 실행하세요:
 

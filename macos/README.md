@@ -38,7 +38,7 @@ This repository maintains only the macOS version. For Windows, download sniplite
 
 ## Install
 
-Download `sniplite_<version>_macos.zip` from [Releases](https://github.com/codeime/sniplite/releases/latest), unzip it and move `sniplite.app` to Applications. Or build it (below), then copy `build/sniplite.app` to `/Applications` and open it. The icon (four corner marks with a bolt) appears in the menu bar; there is no Dock icon.
+Download `sniplite_<version>_macos.dmg` from [Releases](https://github.com/codeime/sniplite/releases/latest), open it and drag `sniplite.app` to Applications (or download the `.zip`, unzip it and move `sniplite.app` there). Or build it (below), then copy `build/sniplite.app` to `/Applications` and open it. The icon (four corner marks with a bolt) appears in the menu bar; there is no Dock icon.
 
 sniplite is not signed with an Apple Developer ID or notarized, so macOS blocks a downloaded copy ("cannot be opened" / "is damaged"). After copying it to `/Applications`, remove the quarantine flag once:
 
@@ -99,6 +99,7 @@ Needs only the Xcode Command Line Tools (`xcode-select --install`); Xcode itself
 cd macos
 ./build.sh          # -> build/sniplite.app (Apple Silicon + Intel)
 ./build.sh --zip    # also build/sniplite_<version>_macos.zip
+dmg/make-dmg.sh build/sniplite.app build/sniplite.dmg   # the disk image (Finder arranges its window)
 ./test.sh           # unit tests (Swift Testing)
 ```
 

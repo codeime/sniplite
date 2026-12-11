@@ -36,7 +36,7 @@
 
 ## 下载
 
-从 [Releases](https://github.com/codeime/sniplite/releases/latest) 下载 `sniplite_<版本>_macos.zip`，解压后把 `sniplite.app` 移到"应用程序"。需要 macOS 14 Sonoma 或更高版本。
+从 [Releases](https://github.com/codeime/sniplite/releases/latest) 下载 `sniplite_<版本>_macos.dmg`，打开后把 `sniplite.app` 拖到"应用程序"（也可以下载 `.zip`，解压后移过去）。需要 macOS 14 Sonoma 或更高版本。
 
 sniplite 没有经过苹果公证，macOS 第一次会拦下它（提示"无法打开"或"已损坏"）。移到"应用程序"后运行一次：
 

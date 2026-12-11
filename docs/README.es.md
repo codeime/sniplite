@@ -36,7 +36,7 @@
 
 ## Descargar
 
-Descarga `sniplite_<versión>_macos.zip` desde [Releases](https://github.com/codeime/sniplite/releases/latest), descomprímelo y mueve `sniplite.app` a Aplicaciones. Necesita macOS 14 Sonoma o posterior.
+Descarga `sniplite_<versión>_macos.dmg` desde [Releases](https://github.com/codeime/sniplite/releases/latest), ábrelo y arrastra `sniplite.app` a Aplicaciones (o descarga el `.zip`, descomprímelo y mueve `sniplite.app` allí). Necesita macOS 14 Sonoma o posterior.
 
 sniplite no está notarizada por Apple, así que al principio macOS la bloquea («no se puede abrir» o «está dañada»). Tras moverla a Aplicaciones, ejecuta una vez:
 
